@@ -1,0 +1,13 @@
+{
+  "schema": 1,
+  "cats": [
+    { "id": "lavender", "name": "Лавандик", "cells": [[0, 0], [0, 1], [1, 0]], "links": [[0, 1], [0, 2]], "color": "9C88DC", "face": { "eyes": [2, 1], "mouth": 0, "spacing": 0.150, "height": 0.030, "size": 1.00 } },
+    { "id": "amber", "name": "Янтарик", "cells": [[0, 0]], "color": "E9B45E", "face": { "eyes": [1, 1], "mouth": 0, "spacing": 0.170, "height": 0.022, "size": 1.08 } },
+    { "id": "rain", "name": "Капелька", "cells": [[0, 0], [0, 1]], "links": [[0, 1]], "color": "8CC3DE", "face": { "eyes": [0, 0], "mouth": 3, "spacing": 0.142, "height": 0.036, "size": 1.10 } },
+    { "id": "rose", "name": "Розочка", "cells": [[0, 0], [0, 1], [-1, 1]], "links": [[0, 1], [1, 2]], "color": "DB8791", "face": { "eyes": [2, 7], "mouth": 2, "spacing": 0.158, "height": 0.030, "size": 1.05 } },
+    { "id": "sage", "name": "Листик", "cells": [[0, 0]], "color": "A0CC78", "face": { "eyes": [2, 2], "mouth": 0, "spacing": 0.148, "height": 0.026, "size": 1.05 } },
+    { "id": "peach", "name": "Персик", "cells": [[0, 0], [1, 0], [2, 0]], "links": [[0, 1], [1, 2]], "color": "EE9F7C", "face": { "eyes": [0, 0], "mouth": 4, "spacing": 0.160, "height": 0.030, "size": 1.00 } },
+    { "id": "vanilla", "name": "Ванилька", "cells": [[0, 0], [0, 1]], "links": [[0, 1]], "color": "EBC9A0", "face": { "eyes": [3, 3], "mouth": 5, "spacing": 0.150, "height": 0.020, "size": 1.00 }, "sleepy": true },
+    { "id": "berry", "name": "Ягодка", "cells": [[0, 0]], "color": "D99AAE", "face": { "eyes": [5, 5], "mouth": 1, "spacing": 0.146, "height": 0.026, "size": 1.06 } }
+  ]
+}

@@ -1,0 +1,10 @@
+[package]
+name = "neko_core"
+description = "Rules of the puzzle: board, shapes, moves, history, solver. Knows nothing about graphics or files."
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+publish.workspace = true
+
+[lints]
+workspace = true
