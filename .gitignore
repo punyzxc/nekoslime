@@ -1,0 +1,6 @@
+/target/
+/dist/
+*.log
+*.nekosave
+__pycache__/
+.claude/settings.local.json
