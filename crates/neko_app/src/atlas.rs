@@ -566,14 +566,22 @@ pub fn touch(
     atlas.over = pointer
         .ndc()
         .filter(|_| clear || atlas.press.is_some())
-        .and_then(|hand| atlas.find(hand, &eye, size.x / size.y));
-    // the island where the player stands does not jump under their feet
+        .and_then(|hand| atlas.find(hand, &eye, size.x / size.y))
+        // a closed level does not promise anything
+        .filter(|over| match over {
+            Over::Stop(stop) => {
+                let level = atlas.isle().and_then(|i| i.levels.get(*stop));
+                level.is_some_and(|l| game.is_open(&library, *l))
+            }
+            Over::Isle(_) => true,
+        });
     // a mouse that lies still does not argue with the arrow keys
     let moved = mouse.0 != atlas.hand;
     atlas.hand = mouse.0;
     if let (None, Some(Over::Isle(i)), true) = (atlas.at, atlas.over, moved) {
         atlas.near = i;
     }
+    // the island where the player stands does not jump under their feet
     let who = match atlas.over {
         _ if atlas.at.is_none() => Some(atlas.near),
         Some(Over::Isle(i)) if atlas.at != Some(i) => Some(i),
@@ -613,7 +621,7 @@ pub fn touch(
                     let level = atlas.isles[atlas.near].levels[stop];
                     if atlas.stop == stop {
                         acts.write(Act::Level(level as u8));
-                    } else if game.is_open(&library, level) {
+                    } else {
                         acts.write(Act::Stop(stop as u8));
                     }
                 }
