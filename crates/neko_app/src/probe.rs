@@ -8,6 +8,7 @@ use crate::{
     materials::JellyMaterial,
     scene::MainCamera,
     settings::Prefs,
+    sound::Night,
     start::{Options, Store},
     visitor::Visitor,
 };
@@ -404,8 +405,9 @@ fn robot(
     mut window: Single<(Entity, &mut Window), With<PrimaryWindow>>,
     camera: Single<(&Camera, &GlobalTransform), With<MainCamera>>,
     named: Query<(&Name, &UiGlobalTransform, &InheritedVisibility)>,
-    (atlas, game, cats, library, collection, mut gallery, mut visitor): (
+    (atlas, night, game, cats, library, collection, mut gallery, mut visitor): (
         Res<Atlas>,
+        Res<Night>,
         Res<Game>,
         Res<Cats>,
         Res<Library>,
@@ -602,6 +604,7 @@ fn robot(
                     "favourite" => library.cats[game.profile.pair(&library).0].id.clone(),
                     "isle" => atlas.isle().map_or("none".into(), |i| i.id.clone()),
                     "stop" => (atlas.stop + 1).to_string(),
+                    "heard" => night.heard().to_owned(),
                     "day" => crate::sky::is_day(card.prefs.time).to_string(),
                     "known" => (0..library.cats.len())
                         .filter(|c| game.profile.knows(&library, *c))

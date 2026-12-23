@@ -81,6 +81,20 @@ def rain():
     return out
 
 
+def crickets(seam=4.0):
+    """A night in the forest, both ears. The end melts into the beginning, so the loop has no seam."""
+    x = np.frombuffer(ffmpeg("-i", str(next(HERE.glob("crickets_*"))), "-f", "f32le", "-ac", "2", "-ar", str(RATE), "-"), np.float32).astype(float).reshape(-1, 2)
+    n = len(x) * 2
+    f = np.fft.rfftfreq(n, 1 / RATE)[:, None]
+    # the thin ringing above 5 kHz steps back behind the cricket itself, a quiet night must not hiss
+    x = np.fft.irfft(np.fft.rfft(x, n, axis=0) / (1 + (250 / np.maximum(f, 1e-3)) ** 4) / (1 + (f / 4500) ** 4), n, axis=0)[: len(x)]
+    # the recording fades in and out a little at its very ends
+    x = x[int(0.2 * RATE): -int(0.2 * RATE)]
+    k = int(seam * RATE)
+    t = np.linspace(0, np.pi / 2, k)[:, None]
+    return np.concatenate([x[-k:] * np.cos(t) + x[:k] * np.sin(t), x[k:-k]])
+
+
 def sounds():
     s = {}
     # a finger in the jelly: small, wet, over at once
@@ -107,11 +121,12 @@ def sounds():
     plucks = [(at, 0.8, take("kenney_pluck_002", p * 0.56)) for at, p in song]
     s["win"] = room(mix(*plucks, (0.02, 0.35, take("squish_02", 1.0)), (0.40, 0.45, s["mew-1"])), 0.6, 0.14)
     s["evening"] = rain()
+    s["crickets"] = crickets()
     return s
 
 
 # how loud each one is on the average of its loudest 50 ms, in dB: the ear judges by that, not by the peak
-LEVEL = {"evening": -32, "purr": -24, "click": -22, "back": -23, "hint": -21, "win": -19, "mew-1": -23, "mew-2": -23}
+LEVEL = {"evening": -32, "crickets": -42, "purr": -24, "click": -22, "back": -23, "hint": -21, "win": -19, "mew-1": -23, "mew-2": -23}
 USUAL = -20
 
 
@@ -120,13 +135,15 @@ def main():
     out.mkdir(parents=True, exist_ok=True)
     for name, x in sounds().items():
         n = int(0.05 * RATE)
-        power = np.convolve(x * x, np.ones(n) / n, "valid").max() if name != "evening" else np.mean(x * x)
+        # what never stops is judged by its whole length
+        power = np.mean(x * x) if name in ("evening", "crickets") else np.convolve(x * x, np.ones(n) / n, "valid").max()
         x = x * 10 ** (LEVEL.get(name, USUAL) / 20) / np.sqrt(power)
         # nothing is ever cut off: what would be too high is bent softly
         x = np.where(np.abs(x) > 0.6, np.sign(x) * (0.6 + 0.36 * np.tanh((np.abs(x) - 0.6) / 0.36)), x)
         raw = x.astype("<f4").tobytes()
         args = ["-map_metadata", "-1", "-fflags", "+bitexact", "-flags:a", "+bitexact", "-serial_offset", "1"]
-        ffmpeg("-f", "f32le", "-ar", str(RATE), "-ac", "1", "-i", "-", "-c:a", "libvorbis", "-q:a", "6", *args, str(out / f"{name}.ogg"), data=raw)
+        ears = str(x.shape[1] if x.ndim > 1 else 1)
+        ffmpeg("-f", "f32le", "-ar", str(RATE), "-ac", ears, "-i", "-", "-c:a", "libvorbis", "-q:a", "6", *args, str(out / f"{name}.ogg"), data=raw)
         print(f"{name:9s} {len(x) / RATE:6.2f} s  peak {np.abs(x).max():.2f}")
 
 

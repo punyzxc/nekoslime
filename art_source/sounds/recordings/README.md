@@ -9,4 +9,5 @@ Real recordings the sounds of the game are made of, all under [CC0](https://crea
 | `mud_*` | rubberduck | [25 CC0 mud sfx](https://opengameart.org/content/25-cc0-mud-sfx) |
 | `cat_*` | Kerzoven | [Cat Purr & Meow](https://opengameart.org/content/cat-purr-meow) |
 | `rain_on_window_loop` | alxl | [Rain on Window Loop](https://opengameart.org/content/rain-on-window-loop) |
+| `crickets_night` | sengjinn | [Ambience Night Field Cricket 01](https://freesound.org/people/sengjinn/sounds/175020/) |
 | `kenney_*` | Kenney | [Interface Sounds](https://kenney.nl/assets/interface-sounds) |

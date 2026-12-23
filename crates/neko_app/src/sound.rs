@@ -1,5 +1,5 @@
 //! Soft sounds of jelly and the quiet evening behind them.
-use crate::{Screen, hand::Attention, settings::Prefs, sky::Sky};
+use crate::{Screen, hand::Attention, settings::Prefs, sky::Sky, start::Options};
 use bevy::{audio::Volume, prelude::*};
 use neko_slime::Dice;
 
@@ -56,8 +56,28 @@ pub struct Records {
     mew: Vec<Handle<AudioSource>>,
 }
 
-#[derive(Component)]
-pub struct Evening;
+/// What a night sounds like: behind a window it rains, in the forest crickets sing.
+#[derive(Component, Clone, Copy, PartialEq, Eq)]
+pub enum Evening {
+    Rain,
+    Crickets,
+}
+
+/// How loud the rain and the crickets are now.
+#[derive(Resource, Default)]
+pub struct Night([f32; 2]);
+
+impl Night {
+    /// What is heard, in one word; for tests.
+    pub fn heard(&self) -> &'static str {
+        match self.0.map(|v| v > 0.) {
+            [false, false] => "nothing",
+            [true, false] => "rain",
+            [false, true] => "crickets",
+            _ => "both",
+        }
+    }
+}
 
 /// Steps that sound well in any order.
 const SCALE: [f32; 8] = [0.75, 0.84, 0.94, 1.12, 1.26, 1.5, 1.68, 1.88];
@@ -85,23 +105,26 @@ pub fn load(mut commands: Commands, assets: Res<AssetServer>) {
         splat: one("splat"),
         mew: (1..=2).map(|i| one(&format!("mew-{i}"))).collect(),
     });
-    commands.spawn((
-        Evening,
-        AudioPlayer::<AudioSource>(one("evening")),
-        PlaybackSettings::LOOP.with_volume(Volume::Linear(0.)),
-    ));
+    for (evening, name) in [(Evening::Rain, "evening"), (Evening::Crickets, "crickets")] {
+        commands.spawn((
+            evening,
+            AudioPlayer::<AudioSource>(one(name)),
+            PlaybackSettings::LOOP.with_volume(Volume::Linear(0.)),
+        ));
+    }
 }
 
 pub fn play(
     mut commands: Commands,
     records: Res<Records>,
     prefs: Res<Prefs>,
-    attention: Res<Attention>,
+    (attention, options): (Res<Attention>, Res<Options>),
     mut sounds: MessageReader<Sound>,
     mut dice: Local<Option<Dice>>,
 ) {
     let dice = dice.get_or_insert(Dice(0xCA7_5EED));
-    let quiet = prefs.audio.quiet_in_background && !attention.0;
+    // a robot that nobody sees is not heard either
+    let quiet = options.quiet || prefs.audio.quiet_in_background && !attention.0;
     let volume = loudness(prefs.audio.master) * loudness(prefs.audio.effects);
     // a few cats landing at once are one sound, not a wall of it
     let several = sounds.len().max(1) as f32;
@@ -158,29 +181,37 @@ pub fn evening(
     time: Res<Time<Real>>,
     prefs: Res<Prefs>,
     (sky, screen): (Res<Sky>, Res<State<Screen>>),
-    attention: Res<Attention>,
-    mut sinks: Query<&mut AudioSink, With<Evening>>,
-    mut now: Local<f32>,
+    (attention, options): (Res<Attention>, Res<Options>),
+    mut sinks: Query<(&Evening, &mut AudioSink)>,
+    mut night: ResMut<Night>,
 ) {
     let quiet = prefs.audio.quiet_in_background && !attention.0;
-    let goal = if quiet {
+    let loud = if quiet {
         0.
     } else {
-        // it rains only at night and only behind a window
-        let window = f32::from(u8::from(!(sky.leaves && *screen.get() == Screen::Play)));
-        let rain = window * (1. - sky.day());
-        loudness(prefs.audio.master) * loudness(prefs.audio.ambience) * rain
+        loudness(prefs.audio.master) * loudness(prefs.audio.ambience) * (1. - sky.day())
     };
-    let next = *now + (goal - *now) * (time.delta_secs() * 2.5).min(1.);
-    let next = if (next - goal).abs() < 0.001 {
-        goal
-    } else {
-        next
-    };
-    for mut sink in &mut sinks {
-        if sink.volume() != Volume::Linear(next) {
-            sink.set_volume(Volume::Linear(next));
+    let forest = sky.leaves && *screen.get() == Screen::Play;
+    for (i, now) in night.0.iter_mut().enumerate() {
+        let here = (i == Evening::Crickets as usize) == forest;
+        let goal = if here { loud } else { 0. };
+        *now += (goal - *now) * (time.delta_secs() * 2.5).min(1.);
+        if (*now - goal).abs() < 0.001 {
+            *now = goal;
         }
     }
-    *now = next;
+    for (evening, mut sink) in &mut sinks {
+        let now = if options.quiet {
+            0.
+        } else {
+            night.0[*evening as usize]
+        };
+        if sink.volume() != Volume::Linear(now) {
+            sink.set_volume(Volume::Linear(now));
+        }
+        // what nobody hears takes no work either
+        if (now == 0.) != sink.is_paused() {
+            sink.toggle_playback();
+        }
+    }
 }

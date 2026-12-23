@@ -188,6 +188,7 @@ fn main() -> ExitCode {
         .init_resource::<stage::Travel>()
         .init_resource::<collection::Collection>()
         .init_resource::<visitor::Visitor>()
+        .init_resource::<sound::Night>()
         .init_state::<Screen>()
         .init_state::<Panel>()
         .add_message::<game::Act>()
