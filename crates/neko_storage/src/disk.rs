@@ -57,6 +57,8 @@ impl<T> Loaded<T> {
 pub enum SaveError {
     Io(io::Error),
     Format(serde_json::Error),
+    /// The file on disk was written by a newer game or cannot be read, so it was left alone.
+    Protected,
 }
 
 impl fmt::Display for SaveError {
@@ -64,6 +66,7 @@ impl fmt::Display for SaveError {
         match self {
             Self::Io(e) => write!(f, "{e}"),
             Self::Format(e) => write!(f, "{e}"),
+            Self::Protected => f.write_str("the file on disk must not be replaced"),
         }
     }
 }
@@ -140,23 +143,44 @@ impl Folder {
     }
 
     /// The old file stays whole until the new one is completely on disk.
+    /// A file this game may not touch (written by a newer version, or unreadable now) is refused.
     pub fn save<T: Document>(&self, value: &T) -> Result<(), SaveError> {
-        self.write(T::FILE, &encode(value)?, |p| read::<T>(p).is_ok())
+        self.write(T::FILE, &encode(value)?, state::<T>)
     }
 
     pub(crate) fn write(
         &self,
         file: &str,
         bytes: &[u8],
-        good: impl Fn(&Path) -> bool,
+        state: fn(&Path) -> State,
     ) -> Result<(), SaveError> {
         fs::create_dir_all(&self.dir)?;
         let main = self.dir.join(file);
-        if good(&main) {
-            let old = fs::read(&main)?;
-            replace(&side(&main, "bak"), &old)?;
+        match state(&main) {
+            State::Good => replace(&side(&main, "bak"), &fs::read(&main)?)?,
+            State::Useless => {}
+            State::Protected => return Err(SaveError::Protected),
         }
         Ok(replace(&main, bytes)?)
+    }
+}
+
+/// What to do with the file that is about to be replaced.
+#[derive(Clone, Copy)]
+pub(crate) enum State {
+    /// Keep it as the backup.
+    Good,
+    /// Missing or damaged: nothing to keep.
+    Useless,
+    /// Must stay as it is.
+    Protected,
+}
+
+pub(crate) fn state<T: Document>(path: &Path) -> State {
+    match read::<T>(path) {
+        Ok(_) => State::Good,
+        Err(Bad::Missing | Bad::Broken) => State::Useless,
+        Err(Bad::TooNew | Bad::Unreadable) => State::Protected,
     }
 }
 

@@ -1,0 +1,16 @@
+{
+  "schema": 1,
+  "id": "home-09",
+  "version": 1,
+  "name": "Лапки в ряд",
+  "world": "home",
+  "size": [4, 4],
+  "cats": [
+    { "cat": "lavender", "turn": 1, "wait": [-2.92, -0.76] },
+    { "cat": "rose", "turn": 3, "wait": [3.71, -0.73] },
+    { "cat": "sage", "turn": 2, "wait": [-3.50, -1.94] },
+    { "cat": "berry", "turn": 1, "wait": [3.05, -1.95] },
+    { "cat": "mint", "turn": 1, "wait": [3.92, 1.63] },
+    { "cat": "plum", "turn": 0, "wait": [-4.21, 0.40] }
+  ]
+}

@@ -1,7 +1,7 @@
 {
   "_comment": "Single source of the slime cat form. Read by generate_cats.py and, at build time, by neko_slime. Units: 1 = one board cell, Y up.",
   "body": { "half_width": 0.455, "center_y": 0.30, "top_height": 0.40, "bottom_height": 0.30, "top_exponent": 2.0, "bottom_exponent": 4.0, "corner_blend": 0.16 },
-  "ears": { "base": [0.200, 0.43, -0.150], "tip": [0.272, 0.665, -0.335], "base_radius": 0.165, "tip_radius": 0.070, "blend": 0.14 },
+  "ears": { "base": [0.225, 0.46, -0.205], "tip": [0.266, 0.65, -0.335], "base_radius": 0.142, "tip_radius": 0.066, "blend": 0.07 },
   "mesh": { "voxel": 0.045, "projection_steps": 4 },
   "shapes": {
     "i1": { "cells": [[0, 0]], "links": [] },

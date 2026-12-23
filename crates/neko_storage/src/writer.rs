@@ -1,4 +1,7 @@
-use crate::{Document, Folder, disk::encode};
+use crate::{
+    Document, Folder,
+    disk::{State, encode, state},
+};
 use std::{
     collections::BTreeMap,
     path::Path,
@@ -9,7 +12,7 @@ use std::{
 struct Job {
     file: &'static str,
     bytes: Vec<u8>,
-    good: fn(&Path) -> bool,
+    state: fn(&Path) -> State,
 }
 
 /// Writes on its own thread, so a slow disk never holds a frame. Dropping it waits for the last write.
@@ -29,7 +32,7 @@ impl Writer {
                 let mut latest = BTreeMap::from([(first.file, first)]);
                 latest.extend(inbox.try_iter().map(|j| (j.file, j)));
                 for job in latest.into_values() {
-                    if let Err(e) = folder.write(job.file, &job.bytes, job.good) {
+                    if let Err(e) = folder.write(job.file, &job.bytes, job.state) {
                         let _ = report.send(e.to_string());
                     }
                 }
@@ -43,14 +46,11 @@ impl Writer {
     }
 
     pub fn save<T: Document>(&self, value: &T) {
-        let good = |p: &Path| {
-            std::fs::read(p).is_ok_and(|b| serde_json::from_slice::<serde_json::Value>(&b).is_ok())
-        };
         if let (Ok(bytes), Some(jobs)) = (encode(value), &self.jobs) {
             let _ = jobs.send(Job {
                 file: T::FILE,
                 bytes,
-                good,
+                state: state::<T>,
             });
         }
     }

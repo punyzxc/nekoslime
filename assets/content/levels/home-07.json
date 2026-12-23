@@ -1,0 +1,16 @@
+{
+  "schema": 1,
+  "id": "home-07",
+  "version": 1,
+  "name": "Плюшевая гора",
+  "world": "home",
+  "size": [4, 4],
+  "cats": [
+    { "cat": "lavender", "turn": 1, "wait": [4.70, -0.62] },
+    { "cat": "sage", "turn": 1, "wait": [-2.90, -1.90] },
+    { "cat": "peach", "turn": 1, "wait": [-2.87, 0.59] },
+    { "cat": "berry", "turn": 0, "wait": [3.02, -1.95] },
+    { "cat": "plum", "turn": 0, "wait": [2.94, 0.79] },
+    { "cat": "caramel", "turn": 1, "wait": [-4.10, -0.32] }
+  ]
+}

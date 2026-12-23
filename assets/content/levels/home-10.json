@@ -1,0 +1,15 @@
+{
+  "schema": 1,
+  "id": "home-10",
+  "version": 1,
+  "name": "Звёздное одеяло",
+  "world": "home",
+  "size": [4, 4],
+  "cats": [
+    { "cat": "lavender", "turn": 2, "wait": [-2.96, 2.79] },
+    { "cat": "rain", "turn": 0, "wait": [-2.90, -1.89] },
+    { "cat": "peach", "turn": 1, "wait": [4.54, -0.88] },
+    { "cat": "cloud", "turn": 3, "wait": [-4.30, 0.50] },
+    { "cat": "caramel", "turn": 1, "wait": [2.91, -1.61] }
+  ]
+}

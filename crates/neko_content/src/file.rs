@@ -1,5 +1,5 @@
 //! The JSON files exactly as they are written, and their way into checked types.
-use crate::{CatDef, Face, Guest, LevelDef, MAX_CATS, board};
+use crate::{CatDef, Face, Guest, LevelDef, MAX_CATS, Thing, board};
 use neko_core::{Cell, Puzzle, Shape, Turn};
 use serde::Deserialize;
 
@@ -60,6 +60,43 @@ struct GuestFile {
     #[serde(default)]
     turn: u8,
     wait: [f32; 2],
+}
+
+#[derive(Deserialize)]
+#[serde(deny_unknown_fields)]
+struct TableFile {
+    schema: u32,
+    things: Vec<ThingFile>,
+}
+
+#[derive(Deserialize)]
+#[serde(deny_unknown_fields)]
+struct ThingFile {
+    id: String,
+    at: [f32; 2],
+    size: [f32; 2],
+    #[serde(default)]
+    yaw: f32,
+    #[serde(default)]
+    round: f32,
+}
+
+pub fn table(text: &str) -> Result<Vec<Thing>, String> {
+    let file: TableFile = serde_json::from_str(text).map_err(|e| e.to_string())?;
+    known_schema(file.schema)?;
+    file.things
+        .into_iter()
+        .map(|t| {
+            good_id(&t.id)?;
+            Ok(Thing {
+                id: t.id,
+                at: t.at,
+                size: t.size,
+                yaw: t.yaw,
+                round: t.round,
+            })
+        })
+        .collect()
 }
 
 fn known_schema(schema: u32) -> Result<(), String> {

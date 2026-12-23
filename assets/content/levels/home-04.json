@@ -1,0 +1,17 @@
+{
+  "schema": 1,
+  "id": "home-04",
+  "version": 1,
+  "name": "Какао на двоих",
+  "world": "home",
+  "size": [4, 4],
+  "cats": [
+    { "cat": "amber", "turn": 1, "wait": [4.53, -0.96] },
+    { "cat": "rose", "turn": 1, "wait": [-3.20, 2.38] },
+    { "cat": "sage", "turn": 1, "wait": [3.95, 2.71] },
+    { "cat": "vanilla", "turn": 0, "wait": [-2.88, -1.86] },
+    { "cat": "berry", "turn": 2, "wait": [4.64, 0.83] },
+    { "cat": "mint", "turn": 3, "wait": [-4.00, 0.28] },
+    { "cat": "caramel", "turn": 1, "wait": [2.86, -1.48] }
+  ]
+}

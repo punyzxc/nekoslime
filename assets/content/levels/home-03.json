@@ -1,0 +1,17 @@
+{
+  "schema": 1,
+  "id": "home-03",
+  "version": 1,
+  "name": "Дождь за окном",
+  "world": "home",
+  "size": [4, 4],
+  "cats": [
+    { "cat": "amber", "turn": 3, "wait": [2.88, 2.22] },
+    { "cat": "rain", "turn": 0, "wait": [3.05, -0.55] },
+    { "cat": "sage", "turn": 1, "wait": [2.93, -1.95] },
+    { "cat": "peach", "turn": 1, "wait": [4.66, -0.98] },
+    { "cat": "berry", "turn": 2, "wait": [4.07, 2.62] },
+    { "cat": "cloud", "turn": 1, "wait": [-2.88, -0.84] },
+    { "cat": "plum", "turn": 0, "wait": [-4.18, 0.37] }
+  ]
+}

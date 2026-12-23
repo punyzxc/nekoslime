@@ -1,0 +1,15 @@
+{
+  "schema": 1,
+  "id": "home-12",
+  "version": 1,
+  "name": "Самый мягкий узел",
+  "world": "home",
+  "size": [4, 4],
+  "cats": [
+    { "cat": "lavender", "turn": 1, "wait": [4.71, -0.72] },
+    { "cat": "amber", "turn": 0, "wait": [3.14, -1.83] },
+    { "cat": "cloud", "turn": 1, "wait": [-2.88, -0.88] },
+    { "cat": "mint", "turn": 1, "wait": [3.87, 1.52] },
+    { "cat": "plum", "turn": 0, "wait": [-4.21, 0.40] }
+  ]
+}

@@ -10,6 +10,30 @@ pub struct Settings {
     pub audio: Audio,
     /// Look straight from above.
     pub top_view: bool,
+    pub time: TimeOfDay,
+    pub glass: GlassTone,
+}
+
+/// The light and the dark theme are day and night of the little world.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum TimeOfDay {
+    #[default]
+    Night,
+    Day,
+    /// The same as outside of the player's window.
+    Clock,
+}
+
+/// The glass of the interface.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum GlassTone {
+    /// Dark at night, clear by day.
+    #[default]
+    Auto,
+    Dark,
+    Clear,
 }
 
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
@@ -24,7 +48,6 @@ pub enum ScreenMode {
 #[serde(rename_all = "snake_case")]
 pub enum Msaa {
     Off,
-    X2,
     #[default]
     X4,
 }
@@ -55,7 +78,6 @@ pub struct Video {
     /// How many cats can be seen through each other.
     pub jelly_layers: u32,
     pub bubbles: bool,
-    pub cat_light: bool,
     pub depth_of_field: bool,
     pub bloom: bool,
     pub air: bool,
@@ -63,6 +85,49 @@ pub struct Video {
     pub glass_blur: bool,
     /// Game logic and drawing on different threads. Needs a restart.
     pub parallel: bool,
+}
+
+/// Ready sets of picture settings. Every single one can still be changed on its own.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Quality {
+    Low,
+    Medium,
+    High,
+}
+
+impl Video {
+    pub fn set_quality(&mut self, quality: Quality) {
+        let high = quality == Quality::High;
+        let low = quality == Quality::Low;
+        *self = Self {
+            render_scale: if low { 75 } else { 100 },
+            msaa: if low { Msaa::Off } else { Msaa::X4 },
+            shadows: if high { Shadows::High } else { Shadows::Low },
+            jelly_layers: match quality {
+                Quality::Low => 1,
+                Quality::Medium => 4,
+                Quality::High => 8,
+            },
+            bubbles: !low,
+            depth_of_field: !low,
+            bloom: true,
+            air: !low,
+            foliage: true,
+            glass_blur: high,
+            ..self.clone()
+        };
+    }
+
+    /// The set these settings belong to, or nothing when the player has mixed their own.
+    pub fn quality(&self) -> Option<Quality> {
+        [Quality::Low, Quality::Medium, Quality::High]
+            .into_iter()
+            .find(|q| {
+                let mut same = self.clone();
+                same.set_quality(*q);
+                same == *self
+            })
+    }
 }
 
 impl Default for Video {
@@ -77,7 +142,6 @@ impl Default for Video {
             shadows: Shadows::default(),
             jelly_layers: 8,
             bubbles: true,
-            cat_light: true,
             depth_of_field: true,
             bloom: true,
             air: true,

@@ -1,0 +1,147 @@
+//! Soft sounds of jelly and the quiet evening behind them.
+use crate::{hand::Attention, settings::Prefs};
+use bevy::{audio::Volume, prelude::*};
+use neko_slime::Dice;
+
+#[derive(Message, Clone, Copy, Debug)]
+pub enum Sound {
+    Press,
+    Lift,
+    Turn,
+    Land {
+        cells: usize,
+        speed: f32,
+    },
+    /// A cat jumps for joy; every next one sings a little higher.
+    Hop {
+        step: usize,
+    },
+    Refuse,
+    Hint,
+    Purr,
+    Win,
+    Click,
+}
+
+#[derive(Resource)]
+pub struct Records {
+    press: Vec<Handle<AudioSource>>,
+    land: Vec<Handle<AudioSource>>,
+    lift: Handle<AudioSource>,
+    turn: Handle<AudioSource>,
+    refuse: Handle<AudioSource>,
+    hint: Handle<AudioSource>,
+    purr: Handle<AudioSource>,
+    win: Handle<AudioSource>,
+    click: Handle<AudioSource>,
+}
+
+#[derive(Component)]
+pub struct Evening;
+
+/// Steps that sound well in any order.
+const SCALE: [f32; 8] = [0.75, 0.84, 0.94, 1.12, 1.26, 1.5, 1.68, 1.88];
+
+/// The ear hears loudness, not amplitude: half of the slider should sound like a half.
+fn loudness(percent: u32) -> f32 {
+    (percent as f32 / 100.).powi(2)
+}
+
+pub fn load(mut commands: Commands, assets: Res<AssetServer>) {
+    let one = |name: &str| assets.load(format!("sounds/{name}.ogg"));
+    let several = |name: &str| (1..=3).map(|i| one(&format!("{name}-{i}"))).collect();
+    commands.insert_resource(Records {
+        press: several("press"),
+        land: several("land"),
+        lift: one("lift"),
+        turn: one("turn"),
+        refuse: one("refuse"),
+        hint: one("hint"),
+        purr: one("purr"),
+        win: one("win"),
+        click: one("click"),
+    });
+    commands.spawn((
+        Evening,
+        AudioPlayer::<AudioSource>(one("evening")),
+        PlaybackSettings::LOOP.with_volume(Volume::Linear(0.)),
+    ));
+}
+
+pub fn play(
+    mut commands: Commands,
+    records: Res<Records>,
+    prefs: Res<Prefs>,
+    attention: Res<Attention>,
+    mut sounds: MessageReader<Sound>,
+    mut dice: Local<Option<Dice>>,
+) {
+    let dice = dice.get_or_insert(Dice(0xCA7_5EED));
+    let quiet = prefs.audio.quiet_in_background && !attention.0;
+    let volume = loudness(prefs.audio.master) * loudness(prefs.audio.effects);
+    // a few cats landing at once are one sound, not a wall of it
+    let several = sounds.len().max(1) as f32;
+    let volume = volume / several.sqrt();
+    for sound in sounds.read().take(4) {
+        if quiet || volume == 0. {
+            continue;
+        }
+        let several =
+            |list: &[Handle<AudioSource>], dice: &mut Dice| list[dice.below(list.len())].clone();
+        let (record, level, pitch) = match *sound {
+            Sound::Press => (several(&records.press, dice), 0.75, 1.),
+            Sound::Land { cells, speed } => (
+                several(&records.land, dice),
+                // big cats sound a bit lower, never louder
+                0.55 + 0.25 * (speed / 6.).min(1.),
+                1.10 - 0.05 * cells as f32,
+            ),
+            Sound::Hop { step } => (records.press[1].clone(), 0.8, SCALE[step % SCALE.len()]),
+            Sound::Lift => (records.lift.clone(), 0.65, 1.),
+            Sound::Turn => (records.turn.clone(), 0.6, 1.),
+            Sound::Refuse => (records.refuse.clone(), 0.8, 1.),
+            Sound::Hint => (records.hint.clone(), 0.7, 1.),
+            Sound::Purr => (records.purr.clone(), 0.5, 1.),
+            Sound::Win => (records.win.clone(), 0.9, 1.),
+            Sound::Click => (records.click.clone(), 0.5, 1.),
+        };
+        let vary = if matches!(sound, Sound::Win | Sound::Hint | Sound::Hop { .. }) {
+            0.
+        } else {
+            0.07
+        };
+        commands.spawn((
+            AudioPlayer::<AudioSource>(record),
+            PlaybackSettings::DESPAWN
+                .with_volume(Volume::Linear(level * volume))
+                .with_speed(pitch * (1. + vary * (dice.roll() * 2. - 1.))),
+        ));
+    }
+}
+
+pub fn evening(
+    time: Res<Time<Real>>,
+    prefs: Res<Prefs>,
+    attention: Res<Attention>,
+    mut sinks: Query<&mut AudioSink, With<Evening>>,
+    mut now: Local<f32>,
+) {
+    let quiet = prefs.audio.quiet_in_background && !attention.0;
+    let goal = if quiet {
+        0.
+    } else {
+        loudness(prefs.audio.master) * loudness(prefs.audio.ambience)
+    };
+    let next = *now + (goal - *now) * (time.delta_secs() * 2.5).min(1.);
+    let next = if (next - goal).abs() < 0.001 {
+        goal
+    } else {
+        next
+    };
+    for mut sink in &mut sinks {
+        if sink.volume() != Volume::Linear(next) {
+            sink.set_volume(Volume::Linear(next));
+        }
+    }
+    *now = next;
+}

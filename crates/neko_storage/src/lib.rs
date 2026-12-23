@@ -7,5 +7,7 @@ mod writer;
 
 pub use disk::{Document, Folder, Loaded, Notice, SaveError};
 pub use profile::{LevelProgress, Profile, SavedCat, SavedGame};
-pub use settings::{Audio, Msaa, ScreenMode, Settings, Shadows, Video};
+pub use settings::{
+    Audio, GlassTone, Msaa, Quality, ScreenMode, Settings, Shadows, TimeOfDay, Video,
+};
 pub use writer::Writer;

@@ -30,7 +30,14 @@ impl Drop for Temp {
 
 fn solved(id: &str) -> Profile {
     Profile {
-        levels: [(id.to_owned(), LevelProgress { solved: true })].into(),
+        levels: [(
+            id.to_owned(),
+            LevelProgress {
+                solved: true,
+                stars: 2,
+            },
+        )]
+        .into(),
         game: None,
     }
 }
@@ -93,11 +100,44 @@ fn both_damaged_starts_over_and_keeps_the_file() {
 #[test]
 fn a_newer_file_is_never_touched() {
     let t = Temp::new();
-    let text = br#"{"schema":99,"app":"9.0.0","data":{}}"#;
-    fs::write(t.0.join("profile.json"), text).unwrap();
-    let l = t.folder().load::<Profile>();
+    let f = t.folder();
+    f.save(&solved("a")).unwrap();
+    f.save(&solved("b")).unwrap();
+    let main = t.0.join("profile.json");
+    let copy = t.0.join("profile.bak.json");
+    let newer = br#"{"schema":99,"app":"9.0.0","data":{}}"#;
+    let kept = fs::read(&copy).unwrap();
+    fs::write(&main, newer).unwrap();
+    let l = f.load::<Profile>();
     assert_eq!(l.notice, Some(Notice::TooNew));
     assert!(!l.may_save());
+    // even if somebody forgets to ask, both ways of saving refuse
+    assert!(matches!(f.save(&solved("c")), Err(SaveError::Protected)));
+    let w = Writer::new(f);
+    w.save(&solved("d"));
+    drop(w);
+    assert_eq!(fs::read(&main).unwrap(), newer);
+    assert_eq!(fs::read(&copy).unwrap(), kept);
+}
+
+#[test]
+fn the_writer_keeps_the_good_copy_when_the_file_is_foreign() {
+    let t = Temp::new();
+    let f = t.folder();
+    f.save(&solved("a")).unwrap();
+    f.save(&solved("b")).unwrap();
+    // valid JSON, but not a profile
+    fs::write(
+        t.0.join("profile.json"),
+        br#"{"schema":1,"app":"x","data":[1,2]}"#,
+    )
+    .unwrap();
+    let w = Writer::new(f.clone());
+    w.save(&solved("c"));
+    drop(w);
+    assert_eq!(f.load::<Profile>().value, solved("c"));
+    fs::write(t.0.join("profile.json"), b"garbage").unwrap();
+    assert_eq!(f.load::<Profile>().value, solved("a"));
 }
 
 #[test]
@@ -209,8 +249,22 @@ fn an_unfinished_game_survives_and_a_changed_level_does_not_accept_it() {
     let mut level = c.levels[0].clone();
     let mut layout = vec![None; level.guests.len()];
     layout[0] = Some(placement(1, 1, 2));
-    let saved = SavedGame::new(&level, &c.cats, &layout);
+    let saved = SavedGame::new(&level, &c.cats, &layout, 1);
     assert_eq!(saved.layout(&level, &c.cats), Some(layout));
     level.version += 1;
     assert_eq!(saved.layout(&level, &c.cats), None);
+}
+
+#[test]
+fn a_mix_of_settings_is_not_a_preset() {
+    let mut v = Video::default();
+    assert_eq!(v.quality(), Some(Quality::High));
+    for q in [Quality::Low, Quality::Medium, Quality::High] {
+        v.set_quality(q);
+        assert_eq!(v.quality(), Some(q));
+    }
+    v.fps_limit = 60;
+    assert_eq!(v.quality(), Some(Quality::High), "speed is not quality");
+    v.bubbles = false;
+    assert_eq!(v.quality(), None);
 }

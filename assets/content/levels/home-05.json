@@ -1,0 +1,16 @@
+{
+  "schema": 1,
+  "id": "home-05",
+  "version": 1,
+  "name": "Мурчащий угол",
+  "world": "home",
+  "size": [4, 4],
+  "cats": [
+    { "cat": "lavender", "turn": 2, "wait": [-3.10, 2.34] },
+    { "cat": "rain", "turn": 0, "wait": [-4.71, -0.37] },
+    { "cat": "rose", "turn": 1, "wait": [4.03, -0.86] },
+    { "cat": "peach", "turn": 1, "wait": [-2.91, -1.92] },
+    { "cat": "berry", "turn": 1, "wait": [4.66, 0.86] },
+    { "cat": "plum", "turn": 0, "wait": [3.20, 0.40] }
+  ]
+}

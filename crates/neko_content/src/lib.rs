@@ -6,6 +6,8 @@ use std::{fmt, path::Path};
 
 /// Most cats one level may have: the renderer keeps room for this many bodies.
 pub const MAX_CATS: usize = 8;
+/// The only box the scene can draw so far.
+pub const SCENE_BOX: (u8, u8) = (4, 4);
 /// Thickness of the wooden walls, in cells.
 pub const WALL: f32 = 0.30;
 
@@ -52,7 +54,78 @@ pub struct LevelDef {
     pub puzzle: Puzzle,
 }
 
+/// Something that stands on the table: a rectangle with round corners. Cats never wait there.
+#[derive(Clone, Debug, PartialEq)]
+pub struct Thing {
+    pub id: String,
+    /// The middle, x to the right and z towards the player.
+    pub at: [f32; 2],
+    pub size: [f32; 2],
+    /// How it is turned, radians.
+    pub yaw: f32,
+    /// How far it goes beyond the rectangle.
+    pub round: f32,
+}
+
+impl Thing {
+    /// Distance from a point of the table to the thing.
+    pub fn distance(&self, p: [f32; 2]) -> f32 {
+        let (s, c) = self.yaw.sin_cos();
+        let (x, z) = (p[0] - self.at[0], p[1] - self.at[1]);
+        let out = |v: f32, size: f32| (v.abs() - size / 2.).max(0.);
+        out(x * c - z * s, self.size[0]).hypot(out(x * s + z * c, self.size[1])) - self.round
+    }
+
+    /// Would a cat with one cell here touch it?
+    fn meets(&self, cell: [f32; 2]) -> bool {
+        self.distance(cell) < 0.5
+    }
+}
+
 impl LevelDef {
+    /// Is this point of the table over the box, its walls or `margin` around them?
+    pub fn over_box(&self, at: [f32; 2], margin: f32) -> bool {
+        let b = self.puzzle.board();
+        at[0].abs() < f32::from(b.width()) / 2. + WALL + margin
+            && at[1].abs() < f32::from(b.height()) / 2. + WALL + margin
+    }
+
+    /// In which orientations every cat may wait. Whatever they choose, nobody lies on anybody or on the `things`.
+    pub fn table_turns(&self, things: &[Thing]) -> Vec<[bool; 4]> {
+        let cells = |guest: usize, turn: Turn| -> Vec<[f32; 2]> {
+            let wait = self.guests[guest].wait;
+            self.puzzle.shapes()[guest]
+                .footprint(Cell::ZERO, turn)
+                .map(|c| [wait[0] + f32::from(c.x), wait[1] + f32::from(c.y)])
+                .collect()
+        };
+        let mut free: Vec<[bool; 4]> = self
+            .guests
+            .iter()
+            .map(|g| Turn::ALL.map(|t| t == g.turn))
+            .collect();
+        for guest in 0..free.len() {
+            for turn in Turn::ALL {
+                let mine = cells(guest, turn);
+                let open = mine
+                    .iter()
+                    .all(|c| !self.over_box(*c, 0.5) && !things.iter().any(|t| t.meets(*c)))
+                    && (0..free.len()).filter(|o| *o != guest).all(|other| {
+                        Turn::ALL
+                            .iter()
+                            .filter(|t| free[other][usize::from(t.quarters())])
+                            .all(|t| {
+                                cells(other, *t)
+                                    .iter()
+                                    .all(|b| mine.iter().all(|a| !meet(*a, *b)))
+                            })
+                    });
+                free[guest][usize::from(turn.quarters())] |= open;
+            }
+        }
+        free
+    }
+
     /// World position of a cell centre.
     pub fn world(&self, c: Cell) -> [f32; 2] {
         let b = self.puzzle.board();
@@ -73,8 +146,15 @@ impl LevelDef {
 #[derive(Clone, Debug, PartialEq)]
 pub struct Content {
     pub cats: Vec<CatDef>,
+    /// What stands on the table.
+    pub things: Vec<Thing>,
     /// In the order they are played.
     pub levels: Vec<LevelDef>,
+}
+
+/// Do two unit cells anywhere on the table share some place?
+fn meet(a: [f32; 2], b: [f32; 2]) -> bool {
+    (a[0] - b[0]).abs() < 0.98 && (a[1] - b[1]).abs() < 0.98
 }
 
 /// What is wrong and in which file.
@@ -115,22 +195,35 @@ impl Content {
             .iter()
             .map(|p| Ok((file_name(p), text(p)?)))
             .collect::<Result<Vec<_>, ContentError>>()?;
-        Self::parse(&text(&dir.join("cats.json"))?, &levels)
+        Self::parse(
+            &text(&dir.join("cats.json"))?,
+            &text(&dir.join("table.json"))?,
+            &levels,
+        )
     }
 
     /// Same as [`Content::read`] for texts already in memory: `levels` are pairs of file name and text.
-    pub fn parse(cats: &str, levels: &[(String, String)]) -> Result<Self, ContentError> {
+    pub fn parse(
+        cats: &str,
+        table: &str,
+        levels: &[(String, String)],
+    ) -> Result<Self, ContentError> {
         let cats = file::cats(cats).map_err(|what| ContentError {
             file: "cats.json".into(),
             what,
         })?;
+        let things = file::table(table).map_err(|what| ContentError {
+            file: "table.json".into(),
+            what,
+        })?;
         let mut content = Self {
             cats,
+            things,
             levels: vec![],
         };
         for (name, text) in levels {
             let level = file::level(text, &content.cats)
-                .and_then(|l| check_level(&l, &content.cats).map(|()| l))
+                .and_then(|l| check_level(&l, &content.cats, &content.things).map(|()| l))
                 .map_err(|what| ContentError {
                     file: name.clone(),
                     what,
@@ -160,31 +253,33 @@ fn file_name(p: &Path) -> String {
         .into_owned()
 }
 
-fn check_level(level: &LevelDef, cats: &[CatDef]) -> Result<(), String> {
+fn check_level(level: &LevelDef, cats: &[CatDef], things: &[Thing]) -> Result<(), String> {
     if count_solutions(&level.puzzle, 1) == 0 {
         return Err("the box cannot be filled with these cats".into());
     }
     let board = level.puzzle.board();
-    let half = [
-        f32::from(board.width()) / 2.,
-        f32::from(board.height()) / 2.,
-    ];
     let mut taken: Vec<(usize, [f32; 2])> = vec![];
     for (i, g) in level.guests.iter().enumerate() {
         let name = &cats[g.cat].id;
         for c in cats[g.cat].shape.footprint(Cell::ZERO, g.turn) {
             let at = [g.wait[0] + f32::from(c.x), g.wait[1] + f32::from(c.y)];
-            if at[0].abs() < half[0] + WALL + 0.5 && at[1].abs() < half[1] + WALL + 0.5 {
+            if level.over_box(at, 0.5) {
                 return Err(format!("`{name}` waits inside the box or on its wall"));
             }
+            if let Some(thing) = things.iter().find(|t| t.meets(at)) {
+                return Err(format!("`{name}` waits inside `{}`", thing.id));
+            }
             for (other, b) in &taken {
-                if *other != i && (at[0] - b[0]).abs() < 0.98 && (at[1] - b[1]).abs() < 0.98 {
+                if *other != i && meet(at, *b) {
                     let other = &cats[level.guests[*other].cat].id;
                     return Err(format!("`{name}` and `{other}` wait on the same spot"));
                 }
             }
             taken.push((i, at));
         }
+    }
+    if (board.width(), board.height()) != SCENE_BOX || board.free_cells() != 16 {
+        return Err("the scene has only a 4x4 box without blocked cells so far".into());
     }
     Ok(())
 }

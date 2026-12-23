@@ -1,0 +1,36 @@
+# Builds the game for players: a folder with NekoSlime.exe and everything it needs, and a zip next to it.
+param(
+    [string]$Out = (Join-Path $PSScriptRoot '../dist'),
+    # Take the program that is already built.
+    [switch]$NoBuild
+)
+$ErrorActionPreference = 'Stop'
+$root = (Resolve-Path (Join-Path $PSScriptRoot '..')).Path
+Set-Location $root
+
+$meta = cargo metadata --format-version 1 --no-deps | ConvertFrom-Json
+$version = ($meta.packages | Where-Object name -EQ 'neko_app').version
+if (-not $NoBuild) {
+    # paths of this computer must not end up inside the program
+    $home_ = $env:USERPROFILE
+    $env:CARGO_ENCODED_RUSTFLAGS = @(
+        "--remap-path-prefix=$root=game"
+        "--remap-path-prefix=$home_=home"
+        '-Ctarget-feature=+crt-static'
+    ) -join [char]0x1f
+    try { cargo build --release --locked -p neko_app } finally { Remove-Item Env:CARGO_ENCODED_RUSTFLAGS }
+    if ($LASTEXITCODE) { throw 'The build failed' }
+}
+
+$exe = Join-Path $meta.target_directory 'release/NekoSlime.exe'
+& (Join-Path $PSScriptRoot 'private.ps1') -Also $exe
+
+$folder = Join-Path $Out 'NekoSlime'
+if (Test-Path $folder) { Remove-Item $folder -Recurse -Force }
+New-Item -ItemType Directory -Force $folder | Out-Null
+Copy-Item $exe $folder
+Copy-Item (Join-Path $root 'assets') $folder -Recurse
+$zip = Join-Path $Out "NekoSlime-$version-windows.zip"
+Compress-Archive $folder $zip -Force
+$size = (Get-ChildItem $folder -Recurse -File | Measure-Object Length -Sum).Sum
+'{0}: {1:N1} MB, zip {2:N1} MB' -f $folder, ($size / 1MB), ((Get-Item $zip).Length / 1MB)

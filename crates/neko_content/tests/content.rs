@@ -1,6 +1,7 @@
 use neko_content::*;
 use std::path::PathBuf;
 
+const TABLE: &str = r#"{"schema":1,"things":[{"id":"mug","at":[-4,0],"size":[0,0],"round":0.5}]}"#;
 const CATS: &str = r#"{"schema":1,"cats":[
  {"id":"dot","name":"Dot","cells":[[0,0]],"color":"FFFFFF","face":{"eyes":[0,0],"mouth":0,"spacing":0.15,"height":0.03,"size":1}},
  {"id":"dot-two","name":"Dot","cells":[[0,0]],"color":"FFFFFF","face":{"eyes":[0,0],"mouth":0,"spacing":0.15,"height":0.03,"size":1}},
@@ -10,7 +11,7 @@ fn level(size: &str, cats: &str) -> Result<Content, ContentError> {
     let text = format!(
         r#"{{"schema":1,"id":"t","version":1,"name":"T","world":"w","size":{size},"cats":[{cats}]}}"#
     );
-    Content::parse(CATS, &[("t.json".into(), text)])
+    Content::parse(CATS, TABLE, &[("t.json".into(), text)])
 }
 
 #[test]
@@ -31,9 +32,11 @@ fn everything_shipped_is_valid() {
 }
 
 #[test]
-fn solvable_level_loads_and_unsolvable_does_not() {
+fn a_box_that_cannot_be_filled_is_refused() {
     let two = r#"{"cat":"dot","wait":[4,0]},{"cat":"long","wait":[4,2]}"#;
-    assert!(level("[4,1]", two).is_ok());
+    // it can be solved, only the scene has no such box yet
+    let e = level("[4,1]", two).unwrap_err();
+    assert!(e.what.contains("only a 4x4 box"), "{e}");
     let e = level("[2,2]", two).unwrap_err();
     assert!(e.what.contains("cannot be filled"), "{e}");
 }
@@ -67,21 +70,60 @@ fn mistakes_are_named() {
             "inside the box",
         ),
         (
+            level(
+                "[2,1]",
+                r#"{"cat":"dot","wait":[-4.6,0.5]},{"cat":"dot-two","wait":[4.5,0]}"#,
+            ),
+            "waits inside `mug`",
+        ),
+        (
             level("[3,1]", r#"{"cat":"dot","wait":[4,0]}"#),
             "cats cover 1 cells",
         ),
         (
-            Content::parse(r#"{"schema":2,"cats":[]}"#, &[]),
+            Content::parse(r#"{"schema":2,"cats":[]}"#, TABLE, &[]),
             "schema 2 is not supported",
         ),
         (
-            Content::parse(r#"{"schema":1,"cats":[],"extra":1}"#, &[]),
+            Content::parse(r#"{"schema":1,"cats":[],"extra":1}"#, TABLE, &[]),
             "unknown field",
         ),
-        (Content::parse(CATS, &[]), "no levels"),
+        (Content::parse(CATS, TABLE, &[]), "no levels"),
     ];
     for (result, want) in cases {
         let e = result.expect_err(want).to_string();
         assert!(e.contains(want), "expected `{want}`, got `{e}`");
     }
+}
+
+#[test]
+fn turned_neighbours_never_lie_on_each_other() {
+    let dir = PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("../../assets/content");
+    let content = Content::read(&dir).unwrap();
+    for level in &content.levels {
+        let turns = level.table_turns(&content.things);
+        println!("{}: {turns:?}", level.id);
+        for (g, free) in level.guests.iter().zip(&turns) {
+            assert!(free[usize::from(g.turn.quarters())]);
+        }
+    }
+}
+
+#[test]
+fn a_turned_thing_takes_exactly_its_place() {
+    let book = Thing {
+        id: "book".into(),
+        at: [1., 2.],
+        size: [4., 1.],
+        yaw: std::f32::consts::FRAC_PI_2,
+        round: 0.25,
+    };
+    // turned by a quarter it is long towards the player
+    assert!((book.distance([1., 5.]) - 0.75).abs() < 1e-5);
+    assert!((book.distance([3., 2.]) - 1.25).abs() < 1e-5);
+    // positive turns are the same as `Quat::from_rotation_y`: the right end goes away from the player
+    let tilted = Thing { yaw: 0.5, ..book };
+    let (s, c) = 0.5f32.sin_cos();
+    assert!(tilted.distance([1. + 1.9 * c, 2. - 1.9 * s]) < -0.2);
+    assert!(tilted.distance([1. + 1.9 * c, 2. + 1.9 * s]) > 0.2);
 }

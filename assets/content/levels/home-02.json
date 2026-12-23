@@ -1,0 +1,17 @@
+{
+  "schema": 1,
+  "id": "home-02",
+  "version": 1,
+  "name": "Тёплый плед",
+  "world": "home",
+  "size": [4, 4],
+  "cats": [
+    { "cat": "lavender", "turn": 1, "wait": [4.09, 1.75] },
+    { "cat": "amber", "turn": 1, "wait": [-3.49, -1.95] },
+    { "cat": "rain", "turn": 0, "wait": [4.70, -1.02] },
+    { "cat": "sage", "turn": 1, "wait": [-2.87, 2.09] },
+    { "cat": "peach", "turn": 3, "wait": [2.96, 0.05] },
+    { "cat": "vanilla", "turn": 2, "wait": [-2.87, 0.38] },
+    { "cat": "caramel", "turn": 3, "wait": [-4.14, 2.57] }
+  ]
+}

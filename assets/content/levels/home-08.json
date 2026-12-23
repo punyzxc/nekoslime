@@ -1,0 +1,16 @@
+{
+  "schema": 1,
+  "id": "home-08",
+  "version": 1,
+  "name": "Лунный сон",
+  "world": "home",
+  "size": [4, 4],
+  "cats": [
+    { "cat": "amber", "turn": 2, "wait": [4.44, 1.67] },
+    { "cat": "rain", "turn": 0, "wait": [3.01, 1.30] },
+    { "cat": "rose", "turn": 0, "wait": [4.72, -0.81] },
+    { "cat": "vanilla", "turn": 0, "wait": [2.92, -1.91] },
+    { "cat": "cloud", "turn": 1, "wait": [-2.91, -0.82] },
+    { "cat": "mint", "turn": 1, "wait": [-3.56, 1.30] }
+  ]
+}

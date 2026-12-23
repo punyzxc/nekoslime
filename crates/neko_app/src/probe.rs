@@ -1,0 +1,530 @@
+//! Measuring and testing: the speed overlay (F3) and a robot that plays with real mouse and key events.
+use crate::{
+    Screen,
+    cats::{Cats, LightCamera},
+    game::Game,
+    scene::MainCamera,
+    settings::Prefs,
+    start::{Options, Store},
+};
+use bevy::{
+    diagnostic::DiagnosticsStore,
+    input::{
+        ButtonState,
+        keyboard::{Key, KeyboardInput},
+        mouse::MouseButtonInput,
+    },
+    prelude::*,
+    render::{
+        diagnostic::RenderDiagnosticsPlugin,
+        renderer::RenderAdapterInfo,
+        view::screenshot::{Screenshot, save_to_disk},
+    },
+    window::{PrimaryWindow, WindowEvent},
+};
+use std::{collections::VecDeque, time::Instant};
+
+/// Length of the last frames and of the game's own work in them, milliseconds.
+#[derive(Resource)]
+pub struct Meter {
+    frame: Instant,
+    frames: VecDeque<f32>,
+    work: VecDeque<f32>,
+    keep: usize,
+    bakes: usize,
+}
+
+impl Default for Meter {
+    fn default() -> Self {
+        Self {
+            frame: Instant::now(),
+            frames: VecDeque::new(),
+            work: VecDeque::new(),
+            keep: 240,
+            bakes: 0,
+        }
+    }
+}
+
+struct Report {
+    fps: f32,
+    median: f32,
+    p95: f32,
+    low: f32,
+    work: f32,
+}
+
+impl Meter {
+    fn restart(&mut self, keep: usize) {
+        self.frames.clear();
+        self.work.clear();
+        self.keep = keep;
+        self.bakes = 0;
+    }
+
+    fn report(&self) -> Report {
+        let mut f: Vec<f32> = self.frames.iter().copied().collect();
+        f.sort_by(f32::total_cmp);
+        let at = |part: f32| {
+            f.get(((f.len() as f32 - 1.) * part) as usize)
+                .copied()
+                .unwrap_or(0.)
+        };
+        let mean = |v: &[f32]| v.iter().sum::<f32>() / v.len().max(1) as f32;
+        let slow = &f[(f.len() * 99 / 100).min(f.len())..];
+        let work: Vec<f32> = self.work.iter().copied().collect();
+        Report {
+            fps: 1000. / mean(&f).max(0.001),
+            median: at(0.5),
+            p95: at(0.95),
+            low: 1000. / mean(slow).max(0.001),
+            work: mean(&work),
+        }
+    }
+}
+
+fn frame_starts(mut m: ResMut<Meter>, bake: Option<Single<&Camera, With<LightCamera>>>) {
+    let ms = m.frame.elapsed().as_secs_f32() * 1000.;
+    m.frame = Instant::now();
+    m.frames.push_back(ms);
+    m.bakes += usize::from(bake.is_some_and(|c| c.is_active));
+    while m.frames.len() > m.keep {
+        m.frames.pop_front();
+    }
+}
+
+fn work_ends(mut m: ResMut<Meter>) {
+    let ms = m.frame.elapsed().as_secs_f32() * 1000.;
+    m.work.push_back(ms);
+    while m.work.len() > m.keep {
+        m.work.pop_front();
+    }
+}
+
+/// Milliseconds of the video card in one frame.
+fn card_time(d: &DiagnosticsStore, layers: u32) -> f64 {
+    d.iter()
+        .filter(|x| x.path().as_str().contains("elapsed_gpu"))
+        .filter(|x| {
+            x.measurement()
+                .is_some_and(|m| m.time.elapsed().as_secs_f32() < 1.)
+        })
+        .filter_map(|x| {
+            // passes that run several times in a frame are averaged under one name
+            let times = if x.path().as_str().contains("transmissive") {
+                layers
+            } else {
+                1
+            };
+            Some(x.average()? * f64::from(times))
+        })
+        .sum()
+}
+
+#[derive(Component)]
+struct Overlay;
+
+fn overlay(
+    mut commands: Commands,
+    keys: Res<ButtonInput<KeyCode>>,
+    time: Res<Time<Real>>,
+    meter: Res<Meter>,
+    diagnostics: Res<DiagnosticsStore>,
+    prefs: Res<Prefs>,
+    mut shown: Query<(Entity, &mut Text), With<Overlay>>,
+    mut age: Local<f32>,
+) {
+    if keys.just_pressed(KeyCode::F3) {
+        if let Ok((e, _)) = shown.single() {
+            commands.entity(e).despawn();
+        } else {
+            commands.spawn((
+                Overlay,
+                Text::default(),
+                TextFont::from_font_size(15.),
+                TextColor(Color::srgba(1., 1., 1., 0.85)),
+                Node {
+                    position_type: PositionType::Absolute,
+                    right: px(24),
+                    top: px(20),
+                    ..default()
+                },
+                GlobalZIndex(90),
+                Pickable::IGNORE,
+            ));
+        }
+        *age = 1.;
+    }
+    *age += time.delta_secs();
+    if *age < 0.25 {
+        return;
+    }
+    *age = 0.;
+    if let Ok((_, mut text)) = shown.single_mut() {
+        let r = meter.report();
+        text.0 = format!(
+            "{:.0} FPS\nframe {:.2} ms, p95 {:.2}\n1% low {:.0}\nCPU {:.2} ms\nGPU {:.2} ms",
+            r.fps,
+            r.median,
+            r.p95,
+            r.low,
+            r.work,
+            card_time(&diagnostics, prefs.video.jelly_layers)
+        );
+    }
+}
+
+// ---- the robot
+
+/// The same scene for every computer: both views, a cat in the hand, everybody at rest.
+pub const BENCHMARK: &str = "wait:2; bench:8; key:Tab; wait:1.5; bench:8; key:Tab; wait:1.5; \
+    over:1; down; at:0.5,0.5; bench:5; key:Esc; up; quit";
+
+#[derive(Clone, Debug)]
+enum Step {
+    Wait(f32),
+    /// Pointer over a part of a cat.
+    Over(usize, usize),
+    /// Pointer over a point of the scene.
+    At(Vec3),
+    Button(MouseButton, bool),
+    Key(KeyCode, bool),
+    /// Pointer over the button with this name.
+    Find(String),
+    Shot(String),
+    Bench(f32),
+    Expect(String, String),
+    Size(u32, u32),
+    Quit,
+}
+
+#[derive(Resource)]
+pub struct Robot {
+    steps: VecDeque<Step>,
+    age: f32,
+    cursor: Vec2,
+    from: Vec2,
+    failed: bool,
+}
+
+const GLIDE: f32 = 0.30;
+
+fn key(name: &str) -> Result<KeyCode, String> {
+    Ok(match name {
+        "R" => KeyCode::KeyR,
+        "Z" => KeyCode::KeyZ,
+        "Y" => KeyCode::KeyY,
+        "H" => KeyCode::KeyH,
+        "N" => KeyCode::KeyN,
+        "Tab" => KeyCode::Tab,
+        "Esc" => KeyCode::Escape,
+        "Enter" => KeyCode::Enter,
+        "Down" => KeyCode::ArrowDown,
+        "Up" => KeyCode::ArrowUp,
+        "F3" => KeyCode::F3,
+        "F11" => KeyCode::F11,
+        "Ctrl" => KeyCode::ControlLeft,
+        _ => return Err(format!("the robot does not know the key {name}")),
+    })
+}
+
+impl Robot {
+    /// `wait:1; over:3.0; down; at:0.5,-0.5; key:R; up; shot:name; expect:placed=1; quit`
+    pub fn parse(text: &str) -> Result<Self, String> {
+        let mut steps = VecDeque::new();
+        for part in text.split(';').map(str::trim).filter(|p| !p.is_empty()) {
+            let (name, value) = part.split_once(':').unwrap_or((part, ""));
+            let number = |s: &str| s.trim().parse::<f32>().map_err(|e| format!("{part}: {e}"));
+            match name {
+                "wait" => steps.push_back(Step::Wait(number(value)?)),
+                "bench" => steps.push_back(Step::Bench(number(value)?)),
+                "over" => {
+                    let (cat, node) = value.split_once('.').unwrap_or((value, "0"));
+                    steps.push_back(Step::Over(number(cat)? as usize, number(node)? as usize));
+                }
+                "at" => {
+                    let v = value
+                        .split(',')
+                        .map(number)
+                        .collect::<Result<Vec<_>, _>>()?;
+                    let get = |i: usize| v.get(i).copied();
+                    let (x, z) = get(0).zip(get(1)).ok_or(format!("{part}: x,z"))?;
+                    steps.push_back(Step::At(Vec3::new(x, get(2).unwrap_or(0.35), z)));
+                }
+                "down" => steps.push_back(Step::Button(MouseButton::Left, true)),
+                "up" => steps.push_back(Step::Button(MouseButton::Left, false)),
+                "right" => {
+                    steps.push_back(Step::Button(MouseButton::Right, true));
+                    steps.push_back(Step::Button(MouseButton::Right, false));
+                }
+                "key" => {
+                    let keys = value.split('+').map(key).collect::<Result<Vec<_>, _>>()?;
+                    steps.extend(keys.iter().map(|k| Step::Key(*k, true)));
+                    steps.extend(keys.iter().rev().map(|k| Step::Key(*k, false)));
+                }
+                "click" => {
+                    steps.push_back(Step::Find(value.to_owned()));
+                    steps.push_back(Step::Button(MouseButton::Left, true));
+                    steps.push_back(Step::Wait(0.05));
+                    steps.push_back(Step::Button(MouseButton::Left, false));
+                }
+                "point" => steps.push_back(Step::Find(value.to_owned())),
+                "shot" => steps.push_back(Step::Shot(value.to_owned())),
+                "expect" => {
+                    let (what, want) = value.split_once('=').ok_or(format!("{part}: a=b"))?;
+                    steps.push_back(Step::Expect(what.to_owned(), want.to_owned()));
+                }
+                "size" => {
+                    let (w, h) = value.split_once('x').ok_or(format!("{part}: WxH"))?;
+                    steps.push_back(Step::Size(number(w)? as u32, number(h)? as u32));
+                }
+                "quit" => steps.push_back(Step::Quit),
+                _ => return Err(format!("the robot does not know `{part}`")),
+            }
+        }
+        Ok(Self {
+            steps,
+            age: 0.,
+            cursor: Vec2::new(20., 20.),
+            from: Vec2::new(20., 20.),
+            failed: false,
+        })
+    }
+}
+
+/// Adds a line to a report.
+fn note(file: &std::path::Path, line: &str) {
+    use std::io::Write;
+    let open = std::fs::OpenOptions::new()
+        .create(true)
+        .append(true)
+        .open(file);
+    if let Err(e) = open.and_then(|mut f| writeln!(f, "{line}")) {
+        error!("{}: {e}", file.display());
+    }
+}
+
+fn robot(
+    mut commands: Commands,
+    time: Res<Time<Real>>,
+    screen: Res<State<Screen>>,
+    options: Res<Options>,
+    mut robot: ResMut<Robot>,
+    mut window: Single<(Entity, &mut Window), With<PrimaryWindow>>,
+    camera: Single<(&Camera, &GlobalTransform), With<MainCamera>>,
+    named: Query<(&Name, &UiGlobalTransform, &InheritedVisibility)>,
+    (game, cats, prefs): (Res<Game>, Res<Cats>, Res<Prefs>),
+    mut meter: ResMut<Meter>,
+    diagnostics: Res<DiagnosticsStore>,
+    adapter: Res<RenderAdapterInfo>,
+    shots: Query<(), With<Screenshot>>,
+    (mut all, mut moves, mut clicks, mut keys): (
+        ResMut<Messages<WindowEvent>>,
+        ResMut<Messages<CursorMoved>>,
+        ResMut<Messages<MouseButtonInput>>,
+        ResMut<Messages<KeyboardInput>>,
+    ),
+    store: Res<Store>,
+    mut exit: MessageWriter<AppExit>,
+) {
+    // the real mouse and keys must not disturb the test
+    all.clear();
+    moves.clear();
+    clicks.clear();
+    keys.clear();
+    if *screen.get() == Screen::Loading {
+        return;
+    }
+    let robot = &mut *robot;
+    let (entity, window) = &mut *window;
+    robot.age += time.delta_secs();
+    let whole = window.size();
+    let on_screen = |at: Vec3| {
+        let (camera, place) = *camera;
+        let size = camera.logical_viewport_size()?;
+        Some(camera.world_to_viewport(place, at).ok()? / size * whole)
+    };
+    // several steps may fit into one frame, but every press and release gets a frame of its own
+    while let Some(step) = robot.steps.front().cloned() {
+        let mut goal = None;
+        let done = match &step {
+            Step::Wait(s) => robot.age >= *s,
+            Step::Over(cat, node) => {
+                let n = &cats.herd.bodies[*cat].nodes[*node];
+                goal = on_screen(n.p + Vec3::Y * 0.45);
+                robot.age >= GLIDE
+            }
+            Step::At(p) => {
+                goal = on_screen(*p);
+                robot.age >= GLIDE
+            }
+            Step::Find(label) => {
+                let found = named
+                    .iter()
+                    .find(|(n, _, v)| n.as_str() == label && v.get())
+                    .map(|(_, place, _)| place.translation / window.scale_factor());
+                if found.is_none() && robot.age > 2. {
+                    error!("robot: there is no button `{label}`");
+                    robot.failed = true;
+                }
+                goal = found;
+                (found.is_some() && robot.age >= GLIDE) || robot.failed
+            }
+            Step::Button(button, down) => {
+                let press = MouseButtonInput {
+                    button: *button,
+                    state: if *down {
+                        ButtonState::Pressed
+                    } else {
+                        ButtonState::Released
+                    },
+                    window: *entity,
+                };
+                clicks.write(press);
+                all.write(WindowEvent::MouseButtonInput(press));
+                true
+            }
+            Step::Key(code, down) => {
+                keys.write(KeyboardInput {
+                    key_code: *code,
+                    logical_key: Key::Unidentified(bevy::input::keyboard::NativeKey::Unidentified),
+                    state: if *down {
+                        ButtonState::Pressed
+                    } else {
+                        ButtonState::Released
+                    },
+                    text: None,
+                    repeat: false,
+                    window: *entity,
+                });
+                true
+            }
+            Step::Shot(name) => {
+                if let Some(dir) = &options.shots {
+                    let _ = std::fs::create_dir_all(dir);
+                    commands
+                        .spawn(Screenshot::primary_window())
+                        .observe(save_to_disk(dir.join(format!("{name}.png"))));
+                }
+                true
+            }
+            Step::Bench(seconds) => {
+                if robot.age == time.delta_secs() || meter.keep == 240 {
+                    meter.restart(1_000_000);
+                }
+                let done = robot.age >= *seconds;
+                if done {
+                    let r = meter.report();
+                    let line = format!(
+                        "bench {}x{} top={} focused={} fps={:.1} median={:.2} p95={:.2} low1={:.1} cpu={:.2} gpu={:.2} bakes={}/{} card=\"{}\"",
+                        window.physical_width(),
+                        window.physical_height(),
+                        prefs.top_view,
+                        window.focused,
+                        r.fps,
+                        r.median,
+                        r.p95,
+                        r.low,
+                        r.work,
+                        card_time(&diagnostics, prefs.video.jelly_layers),
+                        meter.bakes,
+                        meter.frames.len(),
+                        adapter.name,
+                    );
+                    println!("{line}");
+                    if options.benchmark
+                        && let Some(folder) = &store.folder
+                    {
+                        note(&folder.path().join("benchmark.txt"), &line);
+                    }
+                    for d in diagnostics
+                        .iter()
+                        .filter(|d| d.path().as_str().contains("elapsed_gpu"))
+                    {
+                        debug!("{}: {:.3}", d.path(), d.average().unwrap_or(0.));
+                    }
+                    meter.restart(240);
+                }
+                done
+            }
+            Step::Expect(what, want) => {
+                let layout = game.session.layout();
+                let (name, index) = what.split_once('.').unwrap_or((what, ""));
+                let cat = index.parse::<usize>().unwrap_or(0);
+                let now = match name {
+                    "placed" => layout.iter().flatten().count().to_string(),
+                    "solved" => game.session.is_solved().to_string(),
+                    "held" => game.held.map_or("none".into(), |c| c.to_string()),
+                    "turn" => cats.turn_of(cat).to_string(),
+                    "cell" => {
+                        layout[cat].map_or("none".into(), |p| format!("{},{}", p.at.x, p.at.y))
+                    }
+                    "screen" => format!("{:?}", screen.get()),
+                    "rest" => cats.at_rest().to_string(),
+                    _ => "?".into(),
+                };
+                if now == *want {
+                    println!("ok {what}={now}");
+                } else {
+                    error!("robot: {what} is {now}, expected {want}");
+                    println!("FAIL {what}={now}, expected {want}");
+                    robot.failed = true;
+                }
+                true
+            }
+            Step::Size(w, h) => {
+                window.resolution.set_physical_resolution(*w, *h);
+                true
+            }
+            Step::Quit => {
+                // pictures are saved in the background
+                if !shots.is_empty() || robot.age < 0.3 {
+                    return;
+                }
+                let failed = robot.failed;
+                exit.write(if failed {
+                    AppExit::error()
+                } else {
+                    AppExit::Success
+                });
+                true
+            }
+        };
+        if let Some(goal) = goal {
+            let u = (robot.age / GLIDE).clamp(0., 1.);
+            let position = robot.from.lerp(goal, u * u * (3. - 2. * u));
+            let moved = CursorMoved {
+                window: *entity,
+                position,
+                delta: Some(position - robot.cursor),
+            };
+            robot.cursor = position;
+            all.write(WindowEvent::CursorMoved(moved.clone()));
+            moves.write(moved);
+        }
+        if !done {
+            return;
+        }
+        robot.steps.pop_front();
+        robot.age = 0.;
+        robot.from = robot.cursor;
+        if matches!(step, Step::Button(..) | Step::Key(..)) {
+            return;
+        }
+    }
+}
+
+pub fn plugin(app: &mut App) {
+    app.init_resource::<Meter>()
+        .add_plugins(RenderDiagnosticsPlugin)
+        .add_systems(First, frame_starts)
+        .add_systems(Last, work_ends)
+        .add_systems(Update, overlay)
+        .add_systems(
+            First,
+            robot
+                .after(frame_starts)
+                .after(bevy::ecs::message::MessageUpdateSystems)
+                .run_if(resource_exists::<Robot>),
+        );
+}

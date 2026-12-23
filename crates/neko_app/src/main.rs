@@ -1,0 +1,407 @@
+#![cfg_attr(not(debug_assertions), windows_subsystem = "windows")]
+// systems of Bevy ask for everything they need in their arguments
+#![allow(clippy::too_many_arguments, clippy::type_complexity)]
+//! NekoSlime: a cosy puzzle about jelly cats and a wooden box.
+mod cats;
+mod game;
+mod hand;
+mod look;
+mod materials;
+mod place;
+mod probe;
+mod props;
+mod room;
+mod scene;
+mod settings;
+mod sky;
+mod sound;
+mod stage;
+mod start;
+mod ui;
+mod view;
+
+use bevy::{
+    asset::AssetPlugin,
+    log::{DEFAULT_FILTER, LogPlugin},
+    prelude::*,
+    render::{
+        Render, RenderApp, RenderSystems, pipelined_rendering::PipelinedRenderingPlugin,
+        render_resource::PipelineCache, storage::ShaderBuffer,
+    },
+    window::WindowResolution,
+};
+use game::{Game, Library};
+use neko_content::Content;
+use neko_storage::{Notice, Profile, Settings};
+use settings::Prefs;
+use start::{Opened, Options, Store, say};
+use std::{
+    path::PathBuf,
+    process::ExitCode,
+    sync::{
+        Arc,
+        atomic::{AtomicUsize, Ordering},
+    },
+};
+
+#[derive(States, Default, Clone, Copy, Debug, PartialEq, Eq, Hash)]
+pub enum Screen {
+    #[default]
+    Loading,
+    Home,
+    Play,
+}
+
+/// What lies over the screen.
+#[derive(States, Default, Clone, Copy, Debug, PartialEq, Eq, Hash)]
+pub enum Panel {
+    #[default]
+    None,
+    Pause,
+    Settings,
+    Win,
+}
+
+#[derive(Resource)]
+struct AssetFolder(PathBuf);
+
+/// How many shaders the card is still getting ready.
+#[derive(Resource, Clone, Default)]
+struct ShadersLeft(Arc<AtomicUsize>);
+
+/// Something to tell the player as soon as the game is on screen.
+#[derive(Resource)]
+struct Greeting(String);
+
+fn main() -> ExitCode {
+    let options = match Options::read(std::env::args().skip(1)) {
+        Ok(o) => o,
+        Err(e) => return refuse(&format!("Не понимаю параметры запуска: {e}.")),
+    };
+    let robot = match options.play.as_deref().map(probe::Robot::parse).transpose() {
+        Ok(r) => r,
+        Err(e) => return refuse(&e),
+    };
+    let mut store = match Store::open(&options) {
+        Opened::Ready(store) => store,
+        Opened::AlreadyRunning => return refuse("NekoSlime уже открыта, вторая копия не нужна."),
+    };
+    start::open_log(store.folder.as_ref());
+    let Some(assets) = start::assets() else {
+        return refuse(
+            "Рядом с игрой нет папки assets, без неё котиков не нарисовать.\n\nРаспакуй архив целиком и запусти NekoSlime.exe из распакованной папки.",
+        );
+    };
+    let content = match Content::read(&assets.join("content")) {
+        Ok(c) => c,
+        Err(e) => {
+            return refuse(&format!(
+                "Не получилось прочитать файлы с котиками и уровнями. Поможет распаковать игру заново.\n\n{e}"
+            ));
+        }
+    };
+    let mut settings = store.load::<Settings>();
+    let profile = store.load::<Profile>();
+    if options.benchmark {
+        store.close();
+        settings.value.top_view = false;
+        let video = &mut settings.value.video;
+        (video.vsync, video.fps_limit, video.rest_when_idle) = (false, 0, false);
+    }
+    let greeting = profile.notice.map(|n| match n {
+        Notice::FromBackup => "Сохранение было повреждено, взяли предыдущую копию",
+        Notice::StartedOver => {
+            "Сохранение не прочиталось, начинаем сначала. Старый файл остался рядом"
+        }
+        Notice::TooNew => {
+            "Сохранение от более новой версии игры: оно не изменится, ходы сейчас не запоминаются"
+        }
+        Notice::Unreadable => "Сохранение сейчас не открыть, ходы не запоминаются",
+    });
+    let parallel = settings.value.video.parallel;
+
+    let mut app = App::new();
+    let mut plugins = DefaultPlugins
+        .set(AssetPlugin {
+            file_path: assets.to_string_lossy().into_owned(),
+            ..default()
+        })
+        .set(LogPlugin {
+            custom_layer: start::log_layer,
+            // while the puzzle is open, Tab changes the view and has nothing to walk through
+            filter: format!("{DEFAULT_FILTER},bevy_input_focus::tab_navigation=error"),
+            ..default()
+        })
+        .set(WindowPlugin {
+            primary_window: Some(window(&options)),
+            ..default()
+        });
+    if !parallel {
+        plugins = plugins.disable::<PipelinedRenderingPlugin>();
+    }
+    app.add_plugins(plugins);
+    app.add_plugins((
+        bevy_framepace::FramepacePlugin,
+        materials::plugin,
+        cats::plugin,
+        probe::plugin,
+        ui::plugin,
+    ));
+    let left = ShadersLeft::default();
+    app.sub_app_mut(RenderApp)
+        .insert_resource(left.clone())
+        .add_systems(Render, count_shaders.in_set(RenderSystems::Cleanup));
+
+    if let Some(robot) = robot {
+        app.insert_resource(robot);
+    }
+    if let Some(text) = greeting {
+        app.insert_resource(Greeting(text.to_owned()));
+    }
+    app.insert_resource(left)
+        .insert_resource(ClearColor(look::DARK))
+        .insert_resource(Game::open(&content, profile.value))
+        .insert_resource(Library(content))
+        .insert_resource(Prefs(settings.value))
+        .insert_resource(AssetFolder(assets))
+        .insert_resource(store)
+        .insert_resource(options)
+        .init_resource::<hand::Hand>()
+        .init_resource::<hand::Attention>()
+        .init_resource::<hand::Mouse>()
+        .init_resource::<scene::Landing>()
+        .init_resource::<settings::Idle>()
+        .init_resource::<view::View>()
+        .init_resource::<stage::Travel>()
+        .init_state::<Screen>()
+        .init_state::<Panel>()
+        .add_message::<game::Act>()
+        .add_message::<sound::Sound>()
+        .add_systems(Startup, (build, ui::prepare, sound::load).chain())
+        .add_systems(
+            StateTransition,
+            stage::show_place.after(bevy::state::state::StateTransitionSystems::EnterSchedules),
+        )
+        .add_systems(OnExit(Panel::Settings), hand::release_focus)
+        .add_systems(OnExit(Panel::Pause), hand::release_focus)
+        .add_systems(OnExit(Panel::Win), hand::release_focus)
+        .add_systems(OnExit(Screen::Home), hand::release_focus)
+        .add_systems(
+            Update,
+            (
+                open_curtain.run_if(in_state(Screen::Loading)),
+                settings::apply_to_window.run_if(resource_changed::<Prefs>),
+                settings::apply_to_picture.run_if(resource_changed::<Prefs>),
+                settings::save.run_if(resource_changed::<Prefs>),
+                settings::fit_picture,
+                settings::pace,
+                report_failed_saves,
+            ),
+        )
+        .add_systems(
+            Update,
+            (
+                hand::attend,
+                hand::keys,
+                hand::grab_and_carry.run_if(in_state(Screen::Play)),
+                hand::pet.run_if(in_state(Screen::Home)),
+                game::obey,
+                game::navigate,
+                hand::forget_held,
+                game::celebrate,
+                stage::travel,
+                view::move_camera,
+                (
+                    (cats::advance, cats::place, cats::bake_when_needed)
+                        .chain()
+                        .run_if(not(in_state(Screen::Home))),
+                    (room::advance, place::sway).run_if(not(in_state(Screen::Play))),
+                )
+                    .chain(),
+                scene::breathe,
+                scene::show_landing,
+                hand::cursor,
+                (sound::play, sound::evening),
+                (sky::switch, sky::pass_time).chain(),
+                ui::veil,
+            )
+                .chain(),
+        )
+        .add_systems(
+            Update,
+            scene::freeze_reflections.run_if(not(in_state(Screen::Loading))),
+        );
+    match app.run() {
+        AppExit::Success => ExitCode::SUCCESS,
+        AppExit::Error(code) => ExitCode::from(code.get()),
+    }
+}
+
+fn refuse(text: &str) -> ExitCode {
+    say(text);
+    ExitCode::FAILURE
+}
+
+fn window(options: &Options) -> Window {
+    let size = options.size.unwrap_or(UVec2::new(1600, 900));
+    let mut resolution = WindowResolution::new(size.x, size.y);
+    if options.size.is_some() {
+        resolution = resolution.with_scale_factor_override(1.0);
+    }
+    Window {
+        title: "NekoSlime".into(),
+        resolution,
+        position: if options.play.is_some() {
+            WindowPosition::At(IVec2::ZERO)
+        } else {
+            WindowPosition::Centered(MonitorSelection::Primary)
+        },
+        decorations: options.size.is_none(),
+        resize_constraints: WindowResizeConstraints {
+            min_width: 960.,
+            min_height: 540.,
+            ..default()
+        },
+        ..default()
+    }
+}
+
+fn build(
+    mut commands: Commands,
+    folder: Res<AssetFolder>,
+    library: Res<Library>,
+    game: Res<Game>,
+    mut meshes: ResMut<Assets<Mesh>>,
+    mut images: ResMut<Assets<Image>>,
+    mut buffers: ResMut<Assets<ShaderBuffer>>,
+    mut jelly: ResMut<Assets<materials::JellyMaterial>>,
+    mut surfaces: ResMut<Assets<materials::SurfaceMaterial>>,
+    mut airs: ResMut<Assets<materials::Air>>,
+    mut bakes: ResMut<Assets<materials::LightBake>>,
+    mut decor: ResMut<Assets<materials::DecorMaterial>>,
+) {
+    ui::curtain(&mut commands);
+    let mut cats = cats::Cats::new(&mut buffers);
+    cats.invite(
+        &library,
+        &library.levels[game.level],
+        &game.spots(&library),
+        &mut meshes,
+    );
+    // a broken folder is the only thing that can go wrong here, and nothing can be shown without it
+    let or_stop = |e: String| -> ! {
+        say(&format!(
+            "Не получилось открыть файлы с миром игры. Поможет распаковать её заново.\n\n{e}"
+        ));
+        std::process::exit(1);
+    };
+    let textures = scene::Textures::load(&folder.0, &mut images).unwrap_or_else(|e| or_stop(e));
+    let sky = sky::Sky::new(&mut buffers);
+    let picture = scene::cameras(&mut commands, &mut images);
+
+    let table = stage::Place::Table.root(&mut commands);
+    cats::spawn(&mut commands, table, &cats, &mut jelly);
+    let cells = scene::build(
+        &mut commands,
+        table,
+        &textures,
+        &sky,
+        &cats,
+        &library.things,
+        &mut meshes,
+        &mut images,
+        &mut surfaces,
+        &mut airs,
+        &mut bakes,
+    );
+    let pals = room::Pals::new(&mut buffers);
+    let room = stage::Place::Room.root(&mut commands);
+    let file = place::PlaceFile::read(&folder.0, "room").unwrap_or_else(|e| or_stop(e));
+    let things = file
+        .build(
+            &mut commands,
+            room,
+            &folder.0,
+            &textures,
+            &sky,
+            &pals.buffer,
+            &|p| pals.distance(p).0,
+            &mut meshes,
+            &mut decor,
+        )
+        .unwrap_or_else(|e| or_stop(e));
+    room::build(
+        &mut commands,
+        room,
+        &things,
+        &textures,
+        &pals,
+        &mut meshes,
+        &mut jelly,
+        &mut airs,
+    );
+    commands.insert_resource(view::Shots { room: file.camera });
+    commands.insert_resource(cats);
+    commands.insert_resource(pals);
+    commands.insert_resource(cells);
+    commands.insert_resource(picture);
+    commands.insert_resource(sky);
+}
+
+fn count_shaders(cache: Res<PipelineCache>, left: Res<ShadersLeft>) {
+    left.0
+        .store(cache.waiting_pipelines().count(), Ordering::Relaxed);
+}
+
+/// Quiet frames in a row after which the picture is considered complete.
+const STEADY: u32 = 20;
+
+/// Holds the curtain until the card has everything it needs.
+fn open_curtain(
+    time: Res<Time<Real>>,
+    left: Res<ShadersLeft>,
+    options: Res<Options>,
+    greeting: Option<Res<Greeting>>,
+    mut travel: ResMut<stage::Travel>,
+    mut next: ResMut<NextState<Screen>>,
+    mut toasts: MessageWriter<ui::toast::Toast>,
+    mut steady: Local<u32>,
+) {
+    *steady = if left.0.load(Ordering::Relaxed) == 0 {
+        *steady + 1
+    } else {
+        0
+    };
+    if *steady <= STEADY {
+        return;
+    }
+    info!("ready after {:.1} s", time.elapsed_secs());
+    travel.arrive();
+    next.set(if options.straight {
+        Screen::Play
+    } else {
+        Screen::Home
+    });
+    if let Some(text) = greeting {
+        toasts.write(ui::toast::Toast::new(text.0.clone()));
+    }
+}
+
+/// A full disk or a locked folder must not be a surprise at the next launch.
+fn report_failed_saves(
+    store: Res<Store>,
+    greeting: Option<Res<Greeting>>,
+    mut toasts: MessageWriter<ui::toast::Toast>,
+    mut told: Local<bool>,
+) {
+    if let Some(e) = store.error() {
+        error!("save failed: {e}");
+        // the greeting has already explained why the old file is left alone
+        if !*told && greeting.is_none() {
+            *told = true;
+            toasts.write(ui::toast::Toast::new(
+                "Не получается записать сохранение: проверь место на диске",
+            ));
+        }
+    }
+}

@@ -1,0 +1,15 @@
+{
+  "schema": 1,
+  "id": "home-11",
+  "version": 1,
+  "name": "Шёпот листьев",
+  "world": "home",
+  "size": [4, 4],
+  "cats": [
+    { "cat": "rose", "turn": 0, "wait": [-2.88, -1.86] },
+    { "cat": "peach", "turn": 1, "wait": [-2.91, 0.78] },
+    { "cat": "vanilla", "turn": 0, "wait": [-4.36, 0.88] },
+    { "cat": "mint", "turn": 1, "wait": [4.22, -0.88] },
+    { "cat": "plum", "turn": 0, "wait": [2.89, 0.75] }
+  ]
+}

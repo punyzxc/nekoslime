@@ -11,7 +11,7 @@
     { "cat": "sage", "turn": 0, "wait": [-3.35, 1.75] },
     { "cat": "peach", "turn": 0, "wait": [2.98, 1.75] },
     { "cat": "rose", "turn": 0, "wait": [4.45, -0.45] },
-    { "cat": "rain", "turn": 0, "wait": [3.35, -1.75] },
+    { "cat": "rain", "turn": 0, "wait": [3.27, -1.67] },
     { "cat": "amber", "turn": 0, "wait": [-3.60, 2.85] },
     { "cat": "berry", "turn": 0, "wait": [3.60, 2.85] }
   ]

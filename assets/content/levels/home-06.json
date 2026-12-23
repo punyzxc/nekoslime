@@ -1,0 +1,16 @@
+{
+  "schema": 1,
+  "id": "home-06",
+  "version": 1,
+  "name": "Тихая книга",
+  "world": "home",
+  "size": [4, 4],
+  "cats": [
+    { "cat": "lavender", "turn": 0, "wait": [-4.02, 1.77] },
+    { "cat": "amber", "turn": 3, "wait": [3.02, -1.90] },
+    { "cat": "rose", "turn": 3, "wait": [3.70, -0.83] },
+    { "cat": "peach", "turn": 1, "wait": [-2.87, -1.90] },
+    { "cat": "vanilla", "turn": 2, "wait": [-4.51, 0.59] },
+    { "cat": "cloud", "turn": 3, "wait": [3.39, 1.47] }
+  ]
+}

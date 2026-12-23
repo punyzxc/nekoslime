@@ -18,6 +18,8 @@ pub struct Profile {
 #[serde(default)]
 pub struct LevelProgress {
     pub solved: bool,
+    /// The best result so far, up to three.
+    pub stars: u8,
 }
 
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
@@ -26,6 +28,9 @@ pub struct SavedGame {
     pub version: u32,
     /// Only the cats that lie in the box.
     pub cats: BTreeMap<String, SavedCat>,
+    /// How many hints were asked for.
+    #[serde(default)]
+    pub hints: u8,
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
@@ -42,7 +47,7 @@ impl Document for Profile {
 }
 
 impl SavedGame {
-    pub fn new(level: &LevelDef, cats: &[CatDef], layout: &Layout) -> Self {
+    pub fn new(level: &LevelDef, cats: &[CatDef], layout: &Layout, hints: u8) -> Self {
         let cats = level
             .guests
             .iter()
@@ -61,6 +66,7 @@ impl SavedGame {
             level: level.id.clone(),
             version: level.version,
             cats,
+            hints,
         }
     }
 
