@@ -11,7 +11,14 @@ name = "NekoSlime"
 path = "src/main.rs"
 
 [dependencies]
-bevy = "0.20.1"
+# only what the game uses: every other part of the engine takes its share of each frame
+bevy = { version = "0.20.1", default-features = false, features = [
+    "std", "multi_threaded", "async_executor", "bevy_log", "bevy_state", "bevy_asset", "png",
+    "bevy_winit", "bevy_clipboard", "x11",
+    "bevy_render", "bevy_core_pipeline", "bevy_light", "bevy_pbr", "bevy_post_process",
+    "bevy_ui", "bevy_ui_render", "bevy_ui_widgets", "bevy_input_focus", "bevy_picking", "ui_picking", "default_font",
+    "bevy_audio", "vorbis",
+] }
 bevy_framepace = "0.23.0"
 bytemuck = "1.24"
 chrono = { version = "0.4", default-features = false, features = ["clock"] }

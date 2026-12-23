@@ -21,7 +21,7 @@ use bevy::{
     mesh::MeshTag,
     pbr::ScreenSpaceTransmission,
     prelude::*,
-    render::{render_resource::TextureFormat, storage::ShaderBuffer, view::NoIndirectDrawing},
+    render::{render_resource::TextureFormat, storage::ShaderBuffer},
 };
 use neko_content::CatDef;
 use neko_slime::{Body, Figure, Herd, Piece};
@@ -140,7 +140,6 @@ impl Gallery {
             .looking_at(Vec3::ZERO, Vec3::Y);
         commands.spawn((
             Camera3d::default(),
-            NoIndirectDrawing,
             Painter,
             Camera {
                 order: -3,

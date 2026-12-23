@@ -371,9 +371,18 @@ pub fn stop_baking(mut camera: Single<&mut Camera, With<LightCamera>>) {
     }
 }
 
-/// Bytes on their way to the buffers on the card: the cats of the table, the cats of the room, the hour, the portraits, the cats of the islands.
+/// Bytes on their way to a buffer on the card.
+#[derive(Default)]
+struct Parcel {
+    to: Option<AssetId<ShaderBuffer>>,
+    bytes: Vec<u8>,
+    /// Not delivered yet.
+    fresh: bool,
+}
+
+/// The cats of the table, the cats of the room, the hour, the portraits, the cats of the islands.
 #[derive(Resource, Default)]
-struct Upload([(Option<AssetId<ShaderBuffer>>, Vec<u8>); 5]);
+struct Upload([Parcel; 5]);
 
 fn extract(
     cats: Extract<Option<Res<Cats>>>,
@@ -383,38 +392,40 @@ fn extract(
     folk: Extract<Option<Res<Folk>>>,
     mut upload: ResMut<Upload>,
 ) {
+    // whoever stands still, in a place where nobody looks, does not travel
     let mut fill = |i: usize, buffer: &Handle<ShaderBuffer>, bytes: &[u8]| {
-        let slot = &mut upload.0[i];
-        slot.0 = Some(buffer.id());
-        slot.1.clear();
-        slot.1.extend_from_slice(bytes);
+        let parcel = &mut upload.0[i];
+        (parcel.to, parcel.fresh) = (Some(buffer.id()), true);
+        parcel.bytes.clear();
+        parcel.bytes.extend_from_slice(bytes);
     };
-    if let Some(cats) = cats.as_ref() {
+    if let Some(cats) = cats.as_ref().filter(|r| r.is_changed()) {
         fill(0, &cats.buffer, bytemuck::cast_slice(&cats.pieces));
     }
-    if let Some(pals) = pals.as_ref() {
+    if let Some(pals) = pals.as_ref().filter(|r| r.is_changed()) {
         fill(1, &pals.buffer, bytemuck::cast_slice(&pals.pieces));
     }
-    if let Some(sky) = sky.as_ref() {
+    if let Some(sky) = sky.as_ref().filter(|r| r.is_changed()) {
         fill(2, &sky.buffer, bytemuck::cast_slice(&sky.for_shaders()));
     }
-    if let Some(gallery) = gallery.as_ref() {
+    if let Some(gallery) = gallery.as_ref().filter(|r| r.is_changed()) {
         fill(3, &gallery.buffer, bytemuck::cast_slice(&gallery.pieces));
     }
-    if let Some(folk) = folk.as_ref() {
+    if let Some(folk) = folk.as_ref().filter(|r| r.is_changed()) {
         fill(4, &folk.buffer, bytemuck::cast_slice(&folk.pieces));
     }
 }
 
 /// Writes straight into the buffer on the card: nothing is created again, so no material has to be prepared anew.
 fn write(
-    upload: Res<Upload>,
+    mut upload: ResMut<Upload>,
     buffers: Res<RenderAssets<GpuShaderBuffer>>,
     queue: Res<RenderQueue>,
 ) {
-    for (buffer, bytes) in &upload.0 {
-        if let Some(gpu) = buffer.and_then(|b| buffers.get(b)) {
-            queue.write_buffer(&gpu.buffer, 0, bytes);
+    for parcel in upload.0.iter_mut().filter(|p| p.fresh) {
+        if let Some(gpu) = parcel.to.and_then(|b| buffers.get(b)) {
+            queue.write_buffer(&gpu.buffer, 0, &parcel.bytes);
+            parcel.fresh = false;
         }
     }
 }

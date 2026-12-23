@@ -17,9 +17,12 @@ use bevy::{
     },
     core_pipeline::tonemapping::{DebandDither, Tonemapping},
     image::ImageSampler,
-    light::{EnvironmentMapLight, GeneratedEnvironmentMapLight, NotShadowCaster},
+    light::{
+        EnvironmentMapLight, GeneratedEnvironmentMapLight, NotShadowCaster,
+        cluster::{ClusterConfig, ClusterZConfig},
+    },
     prelude::*,
-    render::{render_resource::TextureFormat, view::NoIndirectDrawing},
+    render::render_resource::TextureFormat,
 };
 use neko_content::Thing;
 use neko_slime::KEY_DIR;
@@ -286,6 +289,16 @@ pub fn steam(mug: Vec3) -> impl Bundle {
     )
 }
 
+/// The engine sorts lamps into a grid over the picture. For a handful of them a coarse one is enough.
+fn coarse_grid() -> ClusterConfig {
+    ClusterConfig::FixedZ {
+        total: 256,
+        z_slices: 4,
+        z_config: ClusterZConfig::default(),
+        dynamic_resizing: false,
+    }
+}
+
 /// The camera that visits every place, and the picture it draws.
 pub fn cameras(commands: &mut Commands, images: &mut Assets<Image>) -> Picture {
     let target = images.add(Image::new_target_texture(
@@ -296,9 +309,7 @@ pub fn cameras(commands: &mut Commands, images: &mut Assets<Image>) -> Picture {
     ));
     commands.spawn((
         Camera3d::default(),
-        // few things, each with its own material: handing them over one by one is quicker
-        // than letting the card sort them out, +10-14 % frames on an RTX 4060
-        NoIndirectDrawing,
+        coarse_grid(),
         MainCamera,
         Camera {
             order: -1,
@@ -347,7 +358,6 @@ fn light_camera(
     let layer = RenderLayers::layer(1);
     commands.spawn((
         Camera3d::default(),
-        NoIndirectDrawing,
         LightCamera,
         DebandDither::Disabled,
         Camera {

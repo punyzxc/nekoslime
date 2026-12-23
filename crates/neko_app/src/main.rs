@@ -5,6 +5,7 @@
 mod atlas;
 mod cats;
 mod collection;
+mod engine;
 mod folk;
 mod game;
 mod hand;
@@ -150,13 +151,14 @@ fn main() -> ExitCode {
     if !parallel {
         plugins = plugins.disable::<PipelinedRenderingPlugin>();
     }
-    app.add_plugins(plugins);
+    app.add_plugins(engine::trim(plugins));
     app.add_plugins((
         bevy_framepace::FramepacePlugin,
         materials::plugin,
         cats::plugin,
         probe::plugin,
         ui::plugin,
+        engine::plugin,
     ));
     let left = ShadersLeft::default();
     app.sub_app_mut(RenderApp)

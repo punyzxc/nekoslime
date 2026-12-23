@@ -23,14 +23,20 @@ use bevy::{
     },
     prelude::*,
     render::{
+        Render, RenderApp, RenderSystems,
         diagnostic::RenderDiagnosticsPlugin,
-        renderer::RenderAdapterInfo,
+        renderer::{RenderAdapterInfo, RenderGraph, RenderGraphSystems},
         view::screenshot::{Screenshot, ScreenshotCaptured, save_to_disk},
     },
     window::{PrimaryWindow, WindowEvent},
+    winit::WinitSettings,
 };
 use neko_slime::Dice;
-use std::{collections::VecDeque, time::Instant};
+use std::{
+    collections::VecDeque,
+    sync::{Arc, Mutex},
+    time::Instant,
+};
 
 /// Length of the last frames and of the game's own work in them, milliseconds.
 #[derive(Resource)]
@@ -98,6 +104,35 @@ fn frame_starts(mut m: ResMut<Meter>, bake: Option<Single<&Camera, With<LightCam
     m.bakes += usize::from(bake.is_some_and(|c| c.is_active));
     while m.frames.len() > m.keep {
         m.frames.pop_front();
+    }
+}
+
+/// Work of the drawing thread: how long, in how many frames. Waiting for the screen does not count.
+#[derive(Resource, Clone, Default)]
+struct Drawing(Arc<Mutex<(f32, u32)>>);
+
+impl Drawing {
+    fn take(&self) -> f32 {
+        let (all, frames) = self
+            .0
+            .lock()
+            .map(|mut d| std::mem::take(&mut *d))
+            .unwrap_or_default();
+        all / frames.max(1) as f32
+    }
+}
+
+#[derive(Resource)]
+struct DrawingSince(Instant);
+
+fn drawing_starts(mut since: ResMut<DrawingSince>) {
+    since.0 = Instant::now();
+}
+
+fn drawing_ends(since: Res<DrawingSince>, drawing: Res<Drawing>) {
+    if let Ok(mut d) = drawing.0.lock() {
+        d.0 += since.0.elapsed().as_secs_f32() * 1000.;
+        d.1 += 1;
     }
 }
 
@@ -435,7 +470,11 @@ fn wheel_turn(y: f32, window: Entity) -> MouseWheel {
 
 fn robot(
     mut commands: Commands,
-    (time, mut game_time): (Res<Time<Real>>, ResMut<Time<Virtual>>),
+    (time, mut game_time, mut winit): (
+        Res<Time<Real>>,
+        ResMut<Time<Virtual>>,
+        ResMut<WinitSettings>,
+    ),
     screen: Res<State<Screen>>,
     options: Res<Options>,
     mut robot: ResMut<Robot>,
@@ -452,7 +491,7 @@ fn robot(
         ResMut<Gallery>,
         ResMut<Visitor>,
     ),
-    mut meter: ResMut<Meter>,
+    (mut meter, drawing): (ResMut<Meter>, Res<Drawing>),
     card: Card,
     adapter: Res<RenderAdapterInfo>,
     shots: Query<(), With<Screenshot>>,
@@ -586,12 +625,15 @@ fn robot(
             Step::Bench(seconds) => {
                 if robot.age == time.delta_secs() || meter.keep == 240 {
                     meter.restart(1_000_000);
+                    drawing.take();
+                    // a window without focus is held at 60 frames otherwise, and the card falls asleep
+                    *winit = WinitSettings::continuous();
                 }
                 let done = robot.age >= *seconds;
                 if done {
                     let r = meter.report();
                     let line = format!(
-                        "bench {}x{} {:?} top={} focused={} fps={:.1} median={:.2} p95={:.2} low1={:.1} cpu={:.2} gpu={:.2} bakes={}/{} card=\"{}\"",
+                        "bench {}x{} {:?} top={} focused={} fps={:.1} median={:.2} p95={:.2} low1={:.1} cpu={:.2} draw={:.2} gpu={:.2} bakes={}/{} card=\"{}\"",
                         window.physical_width(),
                         window.physical_height(),
                         screen.get(),
@@ -602,6 +644,7 @@ fn robot(
                         r.p95,
                         r.low,
                         r.work,
+                        drawing.take(),
                         card.time(),
                         meter.bakes,
                         meter.frames.len(),
@@ -621,6 +664,7 @@ fn robot(
                         debug!("{}: {:.3}", d.path(), d.average().unwrap_or(0.));
                     }
                     meter.restart(240);
+                    *winit = WinitSettings::game();
                 }
                 done
             }
@@ -766,14 +810,24 @@ fn undress(
 }
 
 pub fn plugin(app: &mut App) {
-    app.init_resource::<Meter>()
+    let drawing = Drawing::default();
+    app.sub_app_mut(RenderApp)
+        .insert_resource(drawing.clone())
+        .insert_resource(DrawingSince(Instant::now()))
+        .add_systems(
+            Render,
+            drawing_starts.before(RenderSystems::ExtractCommands),
+        )
+        .add_systems(RenderGraph, drawing_ends.in_set(RenderGraphSystems::Finish));
+    app.insert_resource(drawing)
+        .init_resource::<Meter>()
+        .add_plugins(RenderDiagnosticsPlugin)
         .add_systems(
             PostUpdate,
             undress
                 .run_if(resource_exists::<BareScene>)
                 .before(bevy::camera::visibility::VisibilitySystems::VisibilityPropagate),
         )
-        .add_plugins(RenderDiagnosticsPlugin)
         .add_systems(First, frame_starts)
         .add_systems(Last, work_ends)
         .add_systems(Update, overlay)
