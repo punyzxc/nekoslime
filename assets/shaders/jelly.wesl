@@ -35,6 +35,10 @@ fn gather(id: u32, P: vec3<f32>, N: vec3<f32>, V: vec3<f32>) -> vec4<f32> {
     return vec4(glow, t);
 }
 @if(LOAF)
+fn size_of(id: u32) -> f32 { return pieces[id].info.y; } // the mesh is made once, the cat may be bigger or smaller
+@if(!LOAF)
+fn size_of(id: u32) -> f32 { return 1.0; }
+@if(LOAF)
 fn deform(id: u32, v: vec3<f32>) -> vec3<f32> { // the way back from `into`
     let n = pieces[id].nodes[0]; let x = pieces[id].aux[0]; let k = clamp(v.y / pieces[id].form.z, 0.0, 1.3); let a = pieces[id].face.x;
     let g = x.z * (1.0 + (1.0 - n.w) * pieces[id].rest[0].w * (0.55 - k)); let u = vec3(v.x * g + x.x * k * k, v.y * n.w, v.z * g + x.y * k * k);
@@ -68,11 +72,11 @@ fn vertex(v_in: Vertex) -> VertexOutput {
     let v = decompress_vertex(v_in, v_in.instance_index);
     let id = mesh_functions::get_tag(v_in.instance_index);
     // The mesh only supplies topology: every vertex is pulled onto the live field, so silhouette, normals and thickness always agree.
-    let hd = pieces[id].rest[HEAD].xyz;
-    var src = v.position - hd; let sx = select(-1.0, 1.0, src.x >= 0.0); src.x = abs(src.x);
+    let hd = pieces[id].rest[HEAD].xyz; let at = v.position * size_of(id);
+    var src = at - hd; let sx = select(-1.0, 1.0, src.x >= 0.0); src.x = abs(src.x);
     let e0 = ear_of(id, sx, 0.0); let e1 = ear_of(id, sx, pieces[id].face.w);
     let ax = e0.b - e0.a; let along = dot(src - e0.a, ax) / dot(ax, ax); let foot = e0.a + ax * clamp(along, 0.0, 1.0);
-    let w = smoothstep(0.05, 0.75, along) * (1.0 - smoothstep(0.15, 0.21, length(src - foot)));
+    let w = smoothstep(0.05, 0.75, along) * (1.0 - smoothstep(0.15, 0.21, length(src - foot) / size_of(id)));
     src += (mix(e1.a, e1.b, clamp(along, 0.0, 1.2)) - (e0.a + ax * clamp(along, 0.0, 1.2))) * w; src.x *= sx;
     var p = deform(id, src + hd);
     for (var i = 0; i < 2; i++) { let g = field_grad(id, p); p -= g.xyz * clamp(g.w, -0.08, 0.08) / max(dot(g.xyz, g.xyz), 0.15); }
@@ -83,8 +87,8 @@ fn vertex(v_in: Vertex) -> VertexOutput {
     out.color = gather(id, p, normalize(vn + vv * max(0.06 - dot(vn, vv), 0.0)), vv); // back side: take the rim value
     out.position = position_world_to_clip(p);
     let h = pieces[id].rest[HEAD].xyz;
-    out.uv = v.position.xz - h.xz;
-    out.uv_b = vec2(v.position.y, 0.0);
+    out.uv = at.xz - h.xz;
+    out.uv_b = vec2(at.y, 0.0);
 @if(VERTEX_OUTPUT_INSTANCE_INDEX)
     out.instance_index = v_in.instance_index;
     return out;

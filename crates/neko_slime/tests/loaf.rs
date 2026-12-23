@@ -64,6 +64,24 @@ fn steps_through_a_bun_never_jump_over_its_skin() {
 }
 
 #[test]
+fn a_smaller_cat_is_the_same_cat() {
+    let small = BIG.scaled(0.8);
+    for p in [
+        Vec3::new(0.3, 0.5, 0.2),
+        Vec3::new(-0.6, 0.9, -0.1),
+        Vec3::new(1.4, 0.2, 0.),
+    ] {
+        let (a, b) = (small.distance(p * 0.8), BIG.distance(p) * 0.8);
+        assert!((a - b).abs() < 0.02, "{p}: {a} and {b}");
+    }
+    let tallest = |l: &Loaf| {
+        let points = l.mesh(0.06).positions;
+        points.iter().map(|p| p[1]).fold(0., f32::max)
+    };
+    assert!((tallest(&small) - tallest(&BIG) * 0.8).abs() < 0.02);
+}
+
+#[test]
 fn a_pressed_pile_wobbles_and_calms_down() {
     let seat = Vec3::new(0.2, 0.70, 0.);
     let bodies = vec![Body::new(dot(), Vec3::ZERO, 0.), Body::new(dot(), seat, 1.)];

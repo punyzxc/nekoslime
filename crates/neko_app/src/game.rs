@@ -36,6 +36,12 @@ pub enum Act {
     Home,
     /// Goes to the islands.
     Map,
+    /// Goes to the collection of cats.
+    Cats,
+    /// The chosen cat gets a name.
+    Rename,
+    /// The chosen cat moves to the first screen.
+    Favourite,
     Quit,
 }
 
@@ -57,6 +63,8 @@ pub struct Game {
     pub chosen: Option<usize>,
     /// The box is full and everybody has settled.
     pub happy: bool,
+    /// Cats met for the first time in the game just finished.
+    pub newcomers: Vec<usize>,
     party: Option<Party>,
 }
 
@@ -88,6 +96,7 @@ impl Game {
             held: None,
             chosen: None,
             happy: false,
+            newcomers: vec![],
             party: None,
         };
         game.enter(content, saved.unwrap_or(0));
@@ -109,6 +118,13 @@ impl Game {
         self.level = level;
         self.table_turns = def.table_turns(&content.things);
         (self.held, self.chosen, self.happy, self.party) = (None, None, false, None);
+        self.newcomers.clear();
+    }
+
+    /// What the player calls a cat of this level.
+    pub fn name_of<'a>(&'a self, content: &'a Content, cat: usize) -> &'a str {
+        let guest = &content.levels[self.level].guests[cat];
+        self.profile.name_of(&content.cats[guest.cat])
     }
 
     pub fn progress(&self, content: &Content, level: usize) -> LevelProgress {
@@ -214,6 +230,7 @@ impl Game {
             self.hints = 0;
         }
         self.happy = false;
+        self.newcomers.clear();
         self.party = change.solved.then(|| Party {
             age: 0.,
             calm: 0.,
@@ -228,6 +245,10 @@ impl Game {
         ));
         if change.solved {
             let stars = self.stars();
+            let guests = level.guests.iter().map(|g| g.cat);
+            self.newcomers = guests
+                .filter(|c| !self.profile.knows(content, *c))
+                .collect();
             let best = self.profile.levels.entry(level.id.clone()).or_default();
             (best.solved, best.stars) = (true, best.stars.max(stars));
         }
@@ -351,10 +372,7 @@ fn hint(
     sounds: &mut MessageWriter<Sound>,
     toasts: &mut MessageWriter<Toast>,
 ) {
-    let name = |cat: usize| {
-        let guest = &content.levels[game.level].guests[cat];
-        content.cats[guest.cat].name.clone()
-    };
+    let name = |cat: usize| game.name_of(content, cat);
     let (cat, command, text) = match game.session.hint() {
         None => return,
         Some(Hint::Put { cat, to }) => (
@@ -447,7 +465,9 @@ pub fn navigate(
                 // while a cat is in the hand, the same key only lets it go
                 Panel::None if playing && game.held.is_none() => next_panel.set(Panel::Pause),
                 Panel::Settings if playing => next_panel.set(Panel::Pause),
-                Panel::None if *screen.get() == Screen::Map => travel.go(Screen::Home),
+                Panel::None if matches!(screen.get(), Screen::Map | Screen::Cats) => {
+                    travel.go(Screen::Home);
+                }
                 _ => next_panel.set(Panel::None),
             },
             Act::Home => {
@@ -456,6 +476,10 @@ pub fn navigate(
             }
             Act::Map => {
                 travel.go(Screen::Map);
+                next_panel.set(Panel::None);
+            }
+            Act::Cats => {
+                travel.go(Screen::Cats);
                 next_panel.set(Panel::None);
             }
             Act::Quit => {

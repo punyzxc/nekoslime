@@ -114,6 +114,15 @@ static SCREEN: &[Row] = &[
         },
     },
     Row {
+        label: "Имена над котиками",
+        note: "если задержать мышь",
+        kind: Kind::Choice {
+            names: OFF_ON,
+            get: |s| usize::from(!s.hide_names),
+            set: |s, v| s.hide_names = v == 0,
+        },
+    },
+    Row {
         label: "Режим",
         note: "F11",
         kind: Kind::Choice {

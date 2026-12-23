@@ -4,7 +4,7 @@ use super::{
 };
 use crate::{
     Panel,
-    game::{Act, Game},
+    game::{Act, Game, Library},
 };
 use bevy::{input_focus::tab_navigation::TabGroup, prelude::*};
 
@@ -61,7 +61,17 @@ pub fn pause(mut commands: Commands, paint: Res<Paint>) {
 }
 
 /// The cats stay in sight: the panel takes the place of the bar.
-pub fn win(mut commands: Commands, paint: Res<Paint>, game: Res<Game>) {
+pub fn win(mut commands: Commands, paint: Res<Paint>, game: Res<Game>, library: Res<Library>) {
+    let new = match game.newcomers[..] {
+        [] => String::new(),
+        [cat] => format!("Новый котик: {}", game.profile.name_of(&library.cats[cat])),
+        [a, b] => format!(
+            "Новые котики: {} и {}",
+            game.profile.name_of(&library.cats[a]),
+            game.profile.name_of(&library.cats[b])
+        ),
+        _ => format!("Новых котиков: {}", game.newcomers.len()),
+    };
     commands
         .spawn((
             DespawnOnExit(Panel::Win),
@@ -98,7 +108,20 @@ pub fn win(mut commands: Commands, paint: Res<Paint>, game: Res<Game>) {
                 ))
                 .with_children(|p| {
                     paint.stars(p, game.stars(), 34.);
-                    p.spawn(paint.text("Все котики улеглись", 24., 680, 1.));
+                    p.spawn((
+                        Node {
+                            flex_direction: FlexDirection::Column,
+                            row_gap: px(1),
+                            ..default()
+                        },
+                        Pickable::IGNORE,
+                    ))
+                    .with_children(|p| {
+                        p.spawn(paint.text("Все котики улеглись", 24., 680, 1.));
+                        if !new.is_empty() {
+                            p.spawn(paint.text(&new, 18., 540, 0.90));
+                        }
+                    });
                 });
                 wide(p, &paint, "Дальше", "Enter", WARM, Act::Play).insert(First);
                 wide(p, &paint, "Ещё раз", "", SOFT, Act::Restart);

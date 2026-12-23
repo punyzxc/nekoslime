@@ -7,7 +7,7 @@ struct Piece {
     tans: array<vec4<f32>, 16>, // curve tangents at both ends of every link
     color: vec4<f32>,           // linear rgb, density
     face: vec4<f32>,            // angle left to turn, mood, time, top view 0..1
-    info: vec4<f32>,            // node count, seg count, bound radius, seed
+    info: vec4<f32>,            // node count, seg count (portrait cats: size against the mesh), bound radius, seed
     ears: array<vec4<f32>, 3>,  // half spacing + foot radius; right and left tip xyz + tip radius
     look: vec4<f32>,            // right eye, left eye, mouth, marking
     trim: vec4<f32>,            // eye spacing, height, size, pace of this body

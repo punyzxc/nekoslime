@@ -21,6 +21,9 @@ use std::{collections::BTreeMap, path::Path};
 pub struct PlaceFile {
     model: String,
     pub camera: Shot,
+    /// Other ways to look at the same place.
+    #[serde(default)]
+    pub shots: BTreeMap<String, Shot>,
     /// By the names of materials in the model.
     materials: BTreeMap<String, Look>,
     lights: Vec<Light>,
@@ -54,6 +57,22 @@ pub struct Shot {
     pub near: f32,
     /// Smaller = softer things out of focus.
     pub aperture: f32,
+}
+
+impl Shot {
+    /// On the way from this shot to another one.
+    pub fn mix(&self, to: &Self, u: f32) -> Self {
+        let go = |a: f32, b: f32| a + (b - a) * u;
+        Self {
+            at: std::array::from_fn(|i| go(self.at[i], to.at[i])),
+            pitch: go(self.pitch, to.pitch),
+            lens: go(self.lens, to.lens),
+            distance: go(self.distance, to.distance),
+            aspect: go(self.aspect, to.aspect),
+            near: go(self.near, to.near),
+            aperture: go(self.aperture, to.aperture),
+        }
+    }
 }
 
 /// Kinds of surfaces, in the order of `decor.wesl`.

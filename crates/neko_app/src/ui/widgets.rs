@@ -16,7 +16,7 @@ use bevy::{
     prelude::*,
     text::FontWeight,
     ui::{InteractionDisabled, Pressed},
-    ui_widgets::{Activate, Button},
+    ui_widgets::{Activate, Button, TextInput},
 };
 
 #[derive(Clone, Copy)]
@@ -39,9 +39,13 @@ pub enum Icon {
     Hollow,
     Island,
     Lock,
+    Cat,
+    Heart,
+    HollowHeart,
+    Pencil,
 }
 
-const ICONS: usize = Icon::Lock as usize;
+const ICONS: usize = Icon::Pencil as usize;
 
 /// A pane of glass in all its moods: colour and how much of it covers the scene.
 struct Shade {
@@ -186,6 +190,48 @@ impl Paint {
                 ..default()
             },
             TextColor(IVORY.with_alpha(alpha)),
+            Ink,
+            Pickable::IGNORE,
+        )
+    }
+
+    /// The look of words for a field where the player writes.
+    pub fn writing(&self, size: f32, weight: u16) -> impl Bundle + use<> {
+        (
+            TextFont {
+                font: (&self.font).into(),
+                font_size: size.into(),
+                weight: FontWeight(weight),
+                ..default()
+            },
+            TextColor(IVORY),
+            Ink,
+        )
+    }
+
+    /// The line under such a field.
+    pub fn underline(&self) -> impl Bundle + use<> {
+        (BorderColor::all(IVORY.with_alpha(0.55)), Ink)
+    }
+
+    /// A place where something will be one day.
+    pub fn hollow(&self) -> impl Bundle + use<> {
+        (BackgroundColor(IVORY.with_alpha(0.035)), Ink)
+    }
+
+    /// A small square with round corners at a point of its parent.
+    pub fn dot(&self, at: Vec2, size: f32) -> impl Bundle + use<> {
+        (
+            Node {
+                position_type: PositionType::Absolute,
+                left: px(at.x),
+                top: px(at.y),
+                width: px(size),
+                height: px(size),
+                border_radius: BorderRadius::all(px(size * 0.32)),
+                ..default()
+            },
+            BackgroundColor(IVORY.with_alpha(0.82)),
             Ink,
             Pickable::IGNORE,
         )
@@ -345,6 +391,39 @@ pub fn wide<'a>(
     it
 }
 
+/// The way back to the first screen in the upper left corner.
+pub fn back(p: &mut ChildSpawnerCommands, paint: &Paint) {
+    p.spawn((
+        Node {
+            position_type: PositionType::Absolute,
+            left: percent(super::home::EDGE),
+            top: px(28),
+            height: px(48),
+            ..default()
+        },
+        paint.small(),
+    ))
+    .with_children(|p| {
+        p.spawn((
+            Node {
+                height: percent(100),
+                padding: UiRect::new(px(12), px(16), px(0), px(0)),
+                align_items: AlignItems::Center,
+                column_gap: px(9),
+                ..default()
+            },
+            button(QUIET, 16.),
+            Does(Act::Home),
+            Name::new("В меню"),
+        ))
+        .with_children(|p| {
+            p.spawn(paint.icon(Icon::Left, 22.));
+            p.spawn(paint.text("В меню", 19., 620, 1.));
+            paint.key(p, "Esc");
+        });
+    });
+}
+
 pub fn activate(
     press: On<Activate>,
     does: Query<&Does, Without<InteractionDisabled>>,
@@ -407,6 +486,49 @@ pub fn paint_buttons(
     }
 }
 
+/// While a name is being written, letters are only letters.
+pub fn not_typing(fields: Query<(), With<TextInput>>) -> bool {
+    fields.is_empty()
+}
+
+/// A button that lies in rows with others, and its place among them.
+#[derive(Component)]
+pub struct Tile(pub usize);
+
+/// The tile from which the arrow keys go when no tile has the focus.
+#[derive(Component)]
+pub struct Start;
+
+/// Buttons in one such row.
+pub const COLUMNS: usize = 4;
+
+/// The arrow keys walk over the rows.
+pub fn walk(
+    keys: Res<ButtonInput<KeyCode>>,
+    tiles: Query<(Entity, &Tile, Has<Start>)>,
+    mut focus: ResMut<InputFocus>,
+    mut visible: ResMut<InputFocusVisible>,
+) {
+    let step = [
+        (KeyCode::ArrowLeft, -1),
+        (KeyCode::ArrowRight, 1),
+        (KeyCode::ArrowUp, -(COLUMNS as isize)),
+        (KeyCode::ArrowDown, COLUMNS as isize),
+    ]
+    .iter()
+    .find_map(|(key, step)| keys.just_pressed(*key).then_some(*step));
+    let Some(step) = step else {
+        return;
+    };
+    let here = focus.get().and_then(|e| tiles.get(e).ok());
+    let here = here.or_else(|| tiles.iter().find(|(_, _, start)| *start));
+    let goal = here.map_or(Some(0), |(_, tile, _)| tile.0.checked_add_signed(step));
+    if let Some((e, ..)) = tiles.iter().find(|(_, t, _)| Some(t.0) == goal) {
+        focus.set(e, FocusCause::Navigated);
+    }
+    visible.0 = true;
+}
+
 /// Up and down walk through the buttons of a menu, the same way Tab does.
 pub fn arrows(
     keys: Res<ButtonInput<KeyCode>>,
@@ -416,8 +538,9 @@ pub fn arrows(
     mut focus: ResMut<InputFocus>,
     mut visible: ResMut<InputFocusVisible>,
 ) {
-    // the levels of an island lie in rows, `map::walk` knows the way there
-    if matches!(*screen.get(), Screen::Play | Screen::Map) && *panel.get() == Panel::None {
+    // levels and cats lie in rows, `walk` knows the way there
+    let rows = matches!(*screen.get(), Screen::Map | Screen::Cats);
+    if (rows || *screen.get() == Screen::Play) && *panel.get() == Panel::None {
         return;
     }
     let way = if keys.just_pressed(KeyCode::ArrowDown) {

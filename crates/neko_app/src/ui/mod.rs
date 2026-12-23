@@ -1,13 +1,15 @@
 //! The interface: small, at the edges, with the keys written on the buttons.
+mod cats;
 mod home;
 mod hud;
 mod map;
 mod options;
 mod panels;
+mod tags;
 pub mod toast;
 mod widgets;
 
-use crate::{Panel, Screen, scene::Picture, sky::Sky, stage::Travel};
+use crate::{Panel, Screen, hand, scene::Picture, sky::Sky, stage::Travel};
 use bevy::{input_focus::tab_navigation::TabNavigationPlugin, prelude::*};
 pub use widgets::Paint;
 
@@ -26,6 +28,7 @@ pub fn plugin(app: &mut App) {
         .add_systems(OnExit(Screen::Home), home::close)
         .add_systems(OnEnter(Screen::Map), map::open)
         .add_systems(OnExit(Screen::Map), map::close)
+        .add_systems(OnEnter(Screen::Cats), cats::open)
         .add_systems(OnEnter(Screen::Play), hud::open)
         .add_systems(OnExit(Screen::Play), hud::close)
         .add_systems(OnEnter(Panel::Pause), panels::pause)
@@ -43,9 +46,22 @@ pub fn plugin(app: &mut App) {
                 options::switch_tab.run_if(in_state(Panel::Settings)),
                 options::refresh.run_if(in_state(Panel::Settings)),
                 widgets::arrows,
-                (map::walk, map::hang_signs, map::describe)
+                widgets::walk
+                    .run_if(in_state(Screen::Map).or_else(in_state(Screen::Cats)))
+                    .run_if(widgets::not_typing),
+                (map::hang_signs, map::describe)
                     .chain()
                     .run_if(in_state(Screen::Map)),
+                tags::introduce.run_if(resource_exists::<crate::view::Shots>),
+                (
+                    cats::write_name,
+                    cats::choose,
+                    cats::describe,
+                    cats::whisper,
+                )
+                    .chain()
+                    .after(hand::keys)
+                    .run_if(in_state(Screen::Cats)),
                 widgets::paint_buttons,
                 widgets::follow_sky.run_if(resource_exists::<Sky>),
             )

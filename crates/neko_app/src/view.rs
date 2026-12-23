@@ -6,6 +6,8 @@ use bevy::{post_process::dof::DepthOfField, prelude::*, window::PrimaryWindow};
 pub struct View {
     /// 0 = slanted, 1 = straight from above, at an even pace.
     top: f32,
+    /// 0 = the whole room, 1 = close to the cat of the collection, at an even pace.
+    close: f32,
     /// How far the camera is from what it looks at.
     pub distance: f32,
     /// The pointer moves the head a little.
@@ -47,6 +49,8 @@ fn table(u: f32) -> Shot {
 #[derive(Resource)]
 pub struct Shots {
     pub room: Shot,
+    /// The collection of cats, in the same room.
+    pub cats: Shot,
     pub isles: Shot,
 }
 
@@ -75,10 +79,12 @@ pub fn move_camera(
     } else {
         (view.top - step).max(0.)
     };
+    let goal = f32::from(u8::from(*screen.get() == Screen::Cats));
+    view.close += (goal - view.close).clamp(-step, step);
     let here = Place::of(*screen.get()).unwrap_or(Place::Room);
     let shot = match here {
         Place::Table => table(view.top()),
-        Place::Room => shots.room,
+        Place::Room => shots.room.mix(&shots.cats, smooth(view.close)),
         Place::Isles => shots.isles,
     };
     let look = mouse

@@ -3,6 +3,7 @@
 #![allow(clippy::too_many_arguments, clippy::type_complexity)]
 //! NekoSlime: a cosy puzzle about jelly cats and a wooden box.
 mod cats;
+mod collection;
 mod game;
 mod hand;
 mod isles;
@@ -51,6 +52,8 @@ pub enum Screen {
     #[default]
     Loading,
     Home,
+    /// The collection: every cat with its name.
+    Cats,
     /// The islands with their levels.
     Map,
     Play,
@@ -177,6 +180,7 @@ fn main() -> ExitCode {
         .init_resource::<settings::Idle>()
         .init_resource::<view::View>()
         .init_resource::<stage::Travel>()
+        .init_resource::<collection::Collection>()
         .init_state::<Screen>()
         .init_state::<Panel>()
         .add_message::<game::Act>()
@@ -191,6 +195,7 @@ fn main() -> ExitCode {
         .add_systems(OnExit(Panel::Win), hand::release_focus)
         .add_systems(OnExit(Screen::Home), hand::release_focus)
         .add_systems(OnExit(Screen::Map), hand::release_focus)
+        .add_systems(OnExit(Screen::Cats), hand::release_focus)
         .add_systems(
             Update,
             (
@@ -209,8 +214,11 @@ fn main() -> ExitCode {
                 hand::attend,
                 hand::keys,
                 hand::grab_and_carry.run_if(in_state(Screen::Play)),
-                hand::pet.run_if(in_state(Screen::Home)),
+                hand::pet
+                    .run_if(stage::on(Place::Room))
+                    .run_if(not(in_state(Screen::Loading))),
                 game::obey,
+                collection::obey,
                 game::navigate,
                 hand::forget_held,
                 game::celebrate,
@@ -221,7 +229,9 @@ fn main() -> ExitCode {
                         .chain()
                         .run_if(stage::on(Place::Table)),
                     cats::stop_baking.run_if(not(stage::on(Place::Table))),
-                    (room::advance, place::sway).run_if(stage::on(Place::Room)),
+                    (room::seat_cats, room::advance, place::sway)
+                        .chain()
+                        .run_if(stage::on(Place::Room)),
                     place::float.run_if(stage::on(Place::Isles)),
                 )
                     .chain(),
@@ -229,7 +239,7 @@ fn main() -> ExitCode {
                 scene::show_landing,
                 hand::cursor,
                 (sound::play, sound::evening),
-                (sky::switch, sky::pass_time).chain(),
+                (sky::switch, sky::pass_time, collection::paint).chain(),
                 ui::veil,
             )
                 .chain(),
@@ -321,7 +331,7 @@ fn build(
         &mut airs,
         &mut bakes,
     );
-    let pals = room::Pals::new(&mut buffers);
+    let pals = room::Pals::new(&mut buffers, &library.cats, game.profile.pair(&library));
     let room = Place::Room.root(&mut commands);
     let file = place::PlaceFile::read(&folder.0, "room").unwrap_or_else(|e| or_stop(e));
     let things = file
@@ -362,8 +372,18 @@ fn build(
     )
     .unwrap_or_else(|e| or_stop(e));
     isles::build(&mut commands, root, &map, &textures, &mut meshes, &mut airs);
+    let gallery = collection::Gallery::new(
+        &mut commands,
+        &library.cats,
+        &mut meshes,
+        &mut images,
+        &mut buffers,
+        &mut jelly,
+    );
+    commands.insert_resource(gallery);
     commands.insert_resource(view::Shots {
         room: file.camera,
+        cats: *file.shots.get("cats").unwrap_or(&file.camera),
         isles: map.camera,
     });
     commands.insert_resource(cats);

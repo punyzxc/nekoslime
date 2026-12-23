@@ -17,6 +17,17 @@ pub struct Loaf {
 }
 
 impl Loaf {
+    /// The same cat, bigger or smaller.
+    pub fn scaled(&self, k: f32) -> Self {
+        let (foot, tip, r1, r2) = self.ear;
+        Self {
+            half: self.half * k,
+            tall: self.tall * k,
+            ear: (foot * k, tip * k, r1 * k, r2 * k),
+            face: self.face * k,
+        }
+    }
+
     fn bun(&self, q: Vec3) -> f32 {
         let r = self.half;
         let a = Vec2::new(q.x, q.z) / r;

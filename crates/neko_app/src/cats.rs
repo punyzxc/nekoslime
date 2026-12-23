@@ -1,7 +1,7 @@
 //! The cats on screen: their bodies, faces, bubbles, and the buffer the shaders read them from.
 use crate::{
-    game::Game, look, materials::*, props, room::Pals, settings::Prefs, sky::Sky, sound::Sound,
-    view::View,
+    collection::Gallery, game::Game, look, materials::*, props, room::Pals, settings::Prefs,
+    sky::Sky, sound::Sound, view::View,
 };
 use bevy::{
     camera::visibility::NoFrustumCulling,
@@ -357,14 +357,15 @@ pub fn stop_baking(mut camera: Single<&mut Camera, With<LightCamera>>) {
     }
 }
 
-/// Bytes on their way to the buffers on the card: the cats of the table, the cats of the room, the hour.
+/// Bytes on their way to the buffers on the card: the cats of the table, the cats of the room, the hour, the portraits.
 #[derive(Resource, Default)]
-struct Upload([(Option<AssetId<ShaderBuffer>>, Vec<u8>); 3]);
+struct Upload([(Option<AssetId<ShaderBuffer>>, Vec<u8>); 4]);
 
 fn extract(
     cats: Extract<Option<Res<Cats>>>,
     pals: Extract<Option<Res<Pals>>>,
     sky: Extract<Option<Res<Sky>>>,
+    gallery: Extract<Option<Res<Gallery>>>,
     mut upload: ResMut<Upload>,
 ) {
     let mut fill = |i: usize, buffer: &Handle<ShaderBuffer>, bytes: &[u8]| {
@@ -381,6 +382,9 @@ fn extract(
     }
     if let Some(sky) = sky.as_ref() {
         fill(2, &sky.buffer, bytemuck::cast_slice(&[sky.for_shaders()]));
+    }
+    if let Some(gallery) = gallery.as_ref() {
+        fill(3, &gallery.buffer, bytemuck::cast_slice(&gallery.pieces));
     }
 }
 

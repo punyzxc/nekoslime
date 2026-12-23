@@ -89,6 +89,11 @@ impl Herd {
         }
     }
 
+    /// The first one of a pile has become bigger or smaller: the one on top sits elsewhere.
+    pub fn reseat(&mut self, seat: Vec3, tall: f32) {
+        self.pile = Some((vec![seat], tall));
+    }
+
     /// Whoever sits on a jelly moves with it, a little later and a little softer, and the jelly feels them too.
     fn ride(&mut self) {
         let Some((seats, tall)) = &self.pile else {

@@ -20,13 +20,18 @@ struct CatsFile {
 struct CatFile {
     id: String,
     name: String,
+    about: String,
     cells: Vec<[i8; 2]>,
     #[serde(default)]
     links: Vec<[usize; 2]>,
     color: String,
+    #[serde(default)]
+    portrait: Option<String>,
     face: FaceFile,
     #[serde(default)]
     sleepy: bool,
+    #[serde(default)]
+    at_home: bool,
 }
 
 #[derive(Deserialize)]
@@ -171,6 +176,9 @@ pub fn cats(text: &str) -> Result<Vec<CatDef>, String> {
                 "a name needs 1 to 16 letters without spaces around".into(),
             ));
         }
+        if !(1..=40).contains(&c.about.chars().count()) {
+            return Err(fail("a line about the cat needs 1 to 40 letters".into()));
+        }
         let f = &c.face;
         let placed = (0.10..=0.20).contains(&f.spacing)
             && (0.0..=0.06).contains(&f.height)
@@ -181,9 +189,15 @@ pub fn cats(text: &str) -> Result<Vec<CatDef>, String> {
         let cells = c.cells.iter().map(|c| Cell::new(c[0], c[1])).collect();
         let shape = Shape::new(cells, c.links.iter().map(|l| (l[0], l[1])).collect())
             .map_err(|e| fail(e.to_string()))?;
+        let dye = color(&c.color).map_err(fail)?;
         out.push(CatDef {
             shape,
-            color: color(&c.color).map_err(fail)?,
+            color: dye,
+            portrait: match &c.portrait {
+                Some(hex) => color(hex).map_err(fail)?,
+                // a big body is thicker, so it needs a little more light in its colour
+                None => dye.map(|v| v + (1. - v) * 0.1),
+            },
             face: Face {
                 eyes: f.eyes,
                 mouth: f.mouth,
@@ -192,9 +206,14 @@ pub fn cats(text: &str) -> Result<Vec<CatDef>, String> {
                 size: f.size,
             },
             sleepy: c.sleepy,
+            at_home: c.at_home,
             id: c.id,
             name: c.name,
+            about: c.about,
         });
+    }
+    if !out.iter().any(|c| c.at_home) {
+        return Err("somebody has to be `at_home` from the start".into());
     }
     Ok(out)
 }

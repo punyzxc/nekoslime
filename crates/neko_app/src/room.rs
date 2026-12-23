@@ -1,8 +1,11 @@
-//! The evening room of the first screen: two cats on a cushion, rain behind the window, a paw lamp.
+//! The room of the first screen: two cats on a cushion, rain behind the window. The section «Котики» looks at the same cushion.
 //!
 //! One unit is the width of a cat; the table is at 0 and the camera looks along -Z.
 use crate::{
+    Screen,
     cats::{dye, jelly},
+    collection::Collection,
+    game::{Game, Library},
     materials::*,
     place::Boxes,
     props,
@@ -14,12 +17,13 @@ use bevy::{
     camera::visibility::NoFrustumCulling, light::NotShadowCaster, mesh::MeshTag, prelude::*,
     render::storage::ShaderBuffer,
 };
+use neko_content::CatDef;
 use neko_slime::{Body, Dice, Figure, Herd, Loaf, MAX_BUBBLES, Piece};
 
 /// The height where the cats lie on the cushion, the same as in `build_room.py`.
 const BASE: f32 = 0.40;
 
-const BIG: Loaf = Loaf {
+pub const BIG: Loaf = Loaf {
     half: Vec2::new(0.95, 0.68),
     tall: 0.80,
     ear: (
@@ -45,15 +49,68 @@ const SMALL: Loaf = Loaf {
 const SEAT: Vec3 = Vec3::new(0.27, 0.655, 0.02);
 const LEAN: f32 = -0.15;
 
-/// The two cats of the first screen.
+/// How deep the colour of a big and of a small body is.
+const DENSE: [f32; 2] = [0.50, 0.80];
+/// Smaller than this it is not there at all.
+const GONE: f32 = 0.03;
+
+/// How big the portrait of a cat is: whoever takes more cells is bigger.
+pub fn portrait_size(cat: &CatDef) -> f32 {
+    [0.80, 0.88, 0.94, 1.][cat.shape.cells().len().clamp(1, 4) - 1]
+}
+
+/// A cat on the cushion. When another one comes, the jelly flows from one look into the other.
+#[derive(Clone, Copy)]
+struct Seat {
+    /// Its number in the content.
+    cat: usize,
+    size: f32,
+    size_goal: f32,
+    color: Vec4,
+    color_goal: Vec4,
+    eyes: [f32; 2],
+    mouth: f32,
+    trim: Vec4,
+}
+
+impl Seat {
+    /// `awake`: with its own eyes; otherwise it dozes with a smile.
+    fn dress(&mut self, i: usize, id: usize, cat: &CatDef, size: f32, awake: bool) {
+        self.cat = id;
+        self.size_goal = size;
+        self.color_goal = dye(cat.portrait);
+        // light goes a shorter way through a small body
+        self.color_goal.w *= DENSE[i] / size.max(0.5);
+        let f = &cat.face;
+        self.eyes = if awake {
+            f.eyes.map(f32::from)
+        } else {
+            [2.; 2]
+        };
+        (self.mouth, self.trim) = if i == 0 || awake {
+            let trim = Vec4::new(f.spacing, f.height, f.size, 1.);
+            (f32::from(f.mouth), trim)
+        } else {
+            (0., Vec4::new(0.158, 0.026, 1., 1.))
+        };
+    }
+}
+
+/// The cats of the room: the favourite one and a small one on top of it, or the one looked at in the collection.
 #[derive(Resource)]
 pub struct Pals {
     pub herd: Herd,
     pub buffer: Handle<ShaderBuffer>,
     pub pieces: Vec<Piece>,
+    seats: [Seat; 2],
+    awake: bool,
     bubbles: Vec<Vec<Bubble>>,
     dice: Dice,
 }
+
+/// Which of the two cats it is.
+#[derive(Component)]
+pub struct Portrait(usize);
 
 /// A bubble in a portrait cat: a few big ones hang near the cheeks, small ones rise slowly.
 struct Bubble {
@@ -101,45 +158,106 @@ impl Bubble {
     }
 }
 
+const LOAVES: [Loaf; 2] = [BIG, SMALL];
+
+fn seed(i: usize) -> f32 {
+    3.1 + i as f32 * 2.3
+}
+
 impl Pals {
-    pub fn new(buffers: &mut Assets<ShaderBuffer>) -> Self {
+    pub fn new(buffers: &mut Assets<ShaderBuffer>, cats: &[CatDef], pair: (usize, usize)) -> Self {
         let dot = Figure::new(&[Vec2::ZERO], &[]);
         let mut dice = Dice(0x2CA7_5EED);
         let low = Vec3::Y * BASE;
-        let (mut pieces, mut bodies, mut bubbles) = (vec![], vec![], vec![]);
-        for (i, (loaf, at, color, dense)) in [
-            (BIG, low, [0.690, 0.610, 0.985], 0.50),
-            (SMALL, low + SEAT, [0.985, 0.640, 0.800], 0.80),
-        ]
-        .into_iter()
-        .enumerate()
-        {
-            let seed = 3.1 + i as f32 * 2.3;
-            let mut piece = Piece::default();
-            piece.set_loaf(&loaf, seed);
-            piece.color = dye(color);
-            piece.color.w *= dense;
-            piece.look = Vec4::new(2., 2., 0., 0.);
-            piece.trim = Vec4::new(0.158, 0.026, 1., 1.);
-            bubbles.push(Bubble::several(&loaf, &mut dice));
-            bodies.push(Body::new(dot.clone(), at, seed));
-            pieces.push(piece);
-        }
-        Self {
-            herd: Herd::pile(bodies, vec![SEAT], BIG.tall),
-            buffer: buffers.add(ShaderBuffer::from(
-                bytemuck::cast_slice::<_, [f32; 4]>(&pieces).to_vec(),
-            )),
-            pieces,
-            bubbles,
+        let seats = [pair.0, pair.1].map(|id| Seat {
+            cat: id,
+            size: 1.,
+            size_goal: 1.,
+            color: Vec4::ONE,
+            color_goal: Vec4::ONE,
+            eyes: [2.; 2],
+            mouth: 0.,
+            trim: Vec4::ONE,
+        });
+        let bodies = [low, low + SEAT].into_iter().enumerate();
+        let mut pals = Self {
+            herd: Herd::pile(
+                bodies
+                    .map(|(i, at)| Body::new(dot.clone(), at, seed(i)))
+                    .collect(),
+                vec![SEAT],
+                BIG.tall,
+            ),
+            bubbles: LOAVES
+                .iter()
+                .map(|loaf| Bubble::several(loaf, &mut dice))
+                .collect(),
+            pieces: vec![Piece::default(); 2],
+            buffer: Handle::default(),
+            seats,
+            awake: false,
             dice,
+        };
+        for (i, seat) in pals.seats.iter_mut().enumerate() {
+            seat.dress(i, seat.cat, &cats[seat.cat], 1., false);
+            seat.color = seat.color_goal;
+        }
+        pals.pose(true);
+        pals.buffer = buffers.add(ShaderBuffer::from(
+            bytemuck::cast_slice::<_, [f32; 4]>(&pals.pieces).to_vec(),
+        ));
+        pals
+    }
+
+    /// The cat of the content that sits in this place.
+    pub fn who(&self, i: usize) -> usize {
+        self.seats[i].cat
+    }
+
+    /// Everything the shaders need to know, from the bodies and the looks as they are now.
+    fn pose(&mut self, with_bubbles: bool) {
+        let t = self.herd.time;
+        for (i, seat) in self.seats.iter().enumerate() {
+            let piece = &mut self.pieces[i];
+            if seat.size < GONE {
+                *piece = Piece::nobody();
+                continue;
+            }
+            piece.set_loaf(&LOAVES[i], seat.size, seed(i));
+            piece.set_pose(&self.herd, i);
+            piece.color = seat.color;
+            piece.look = Vec4::new(seat.eyes[0], seat.eyes[1], seat.mouth, 0.);
+            piece.trim = seat.trim.truncate().extend(piece.trim.w);
+            let lean = if i == 0 { 0. } else { LEAN };
+            piece.tilt(lean + 0.012 * (t * 0.7 + i as f32).sin());
+            let node = &self.herd.bodies[i].nodes[0];
+            for (to, bubble) in piece.bubbles.iter_mut().zip(&self.bubbles[i]) {
+                let (at, r) = bubble.at(t);
+                let at = Quat::from_rotation_z(lean) * (at * seat.size * Vec3::new(1., node.s, 1.));
+                let r = if with_bubbles { r * seat.size } else { 0. };
+                *to = (node.p + at).extend(r);
+            }
+            let blink = (t + i as f32 * 1.37) % 4.3 < 0.13;
+            piece.face.y = if self.herd.squeezed(i) {
+                2.
+            } else if blink {
+                1.
+            } else {
+                0.
+            };
+            piece.face.z = t;
         }
     }
 
     /// How far the nearest cat is and which one.
     pub fn distance(&self, p: Vec3) -> (f32, usize) {
         let (mut near, mut who) = (f32::MAX, 0);
-        for (i, loaf) in [BIG, SMALL].iter().enumerate() {
+        for (i, loaf) in LOAVES.iter().enumerate() {
+            let size = self.seats[i].size;
+            if size < GONE {
+                continue;
+            }
+            let loaf = loaf.scaled(size);
             let q = p - self.herd.bodies[i].nodes[0].p;
             let q = Quat::from_rotation_z(if i == 0 { 0. } else { -LEAN }) * q;
             let d = loaf.distance(q);
@@ -175,24 +293,63 @@ impl Pals {
     }
 }
 
-pub fn advance(time: Res<Time>, prefs: Res<Prefs>, mut pals: ResMut<Pals>) {
+/// Decides who is on the cushion: on the first screen the favourite with a friend, in the collection the chosen one alone.
+pub fn seat_cats(
+    screen: Res<State<Screen>>,
+    game: Res<Game>,
+    library: Res<Library>,
+    collection: Res<Collection>,
+    mut pals: ResMut<Pals>,
+) {
+    let (big, small) = game.profile.pair(&library);
+    let looking = *screen.get() == Screen::Cats;
+    let cats = &library.cats;
+    let wish = if looking {
+        let cat = collection.chosen;
+        [(cat, portrait_size(&cats[cat])), (small, 0.)]
+    } else {
+        [(big, 1.), (small, 1.)]
+    };
+    let same = |s: &Seat, w: &(usize, f32)| (s.cat, s.size_goal) == *w;
+    if pals.awake == looking && pals.seats.iter().zip(&wish).all(|(s, w)| same(s, w)) {
+        return;
+    }
+    let pals = &mut *pals;
+    pals.awake = looking;
+    let another = pals.seats[0].cat != wish[0].0;
+    for (i, (id, size)) in wish.into_iter().enumerate() {
+        pals.seats[i].dress(i, id, &cats[id], size, looking);
+    }
+    if another {
+        pals.herd.press(0, 0);
+    }
+}
+
+pub fn advance(
+    time: Res<Time>,
+    prefs: Res<Prefs>,
+    mut pals: ResMut<Pals>,
+    mut portraits: Query<(&Portrait, &mut Visibility)>,
+) {
     let pals = &mut *pals;
     pals.herd.advance(time.delta_secs());
-    let t = pals.herd.time;
-    for i in 0..pals.pieces.len() {
-        let piece = &mut pals.pieces[i];
-        piece.set_pose(&pals.herd, i);
-        let lean = if i == 0 { 0. } else { LEAN };
-        piece.tilt(lean + 0.012 * (t * 0.7 + i as f32).sin());
-        let body = &pals.herd.bodies[i];
-        let node = &body.nodes[0];
-        for (to, bubble) in piece.bubbles.iter_mut().zip(&pals.bubbles[i]) {
-            let (at, r) = bubble.at(t);
-            let at = Quat::from_rotation_z(lean) * (at * Vec3::new(1., node.s, 1.));
-            *to = (node.p + at).extend(if prefs.video.bubbles { r } else { 0. });
+    let ease = 1. - (-time.delta_secs() * 9.).exp();
+    for seat in &mut pals.seats {
+        seat.color = seat.color.lerp(seat.color_goal, ease);
+        seat.size += (seat.size_goal - seat.size) * ease;
+        if (seat.size - seat.size_goal).abs() < 0.002 {
+            seat.size = seat.size_goal;
         }
-        piece.face.y = if pals.herd.squeezed(i) { 2. } else { 0. };
-        piece.face.z = t;
+    }
+    let low = pals.seats[0].size;
+    pals.herd.reseat(SEAT * low, BIG.tall * low);
+    pals.pose(prefs.video.bubbles);
+    for (portrait, mut visible) in &mut portraits {
+        visible.set_if_neq(if pals.seats[portrait.0].size < GONE {
+            Visibility::Hidden
+        } else {
+            Visibility::Inherited
+        });
     }
 }
 
@@ -207,11 +364,12 @@ pub fn build(
     airs: &mut Assets<Air>,
 ) {
     let material = jellies.add(jelly(&pals.buffer, true));
-    for (i, (loaf, voxel)) in [(BIG, 0.040), (SMALL, 0.026)].iter().enumerate() {
+    for (i, (loaf, voxel)) in LOAVES.iter().zip([0.040, 0.026]).enumerate() {
         // the small cat counts as the nearer one, so it is drawn over the big one
         let at = Vec3::new(0., 0.5, i as f32 * 0.4);
         commands.spawn((
-            Mesh3d(meshes.add(props::cat(loaf.mesh(*voxel)))),
+            Portrait(i),
+            Mesh3d(meshes.add(props::cat(loaf.mesh(voxel)))),
             MeshMaterial3d(material.clone()),
             MeshTag::new(i as u32),
             Transform::from_translation(at),

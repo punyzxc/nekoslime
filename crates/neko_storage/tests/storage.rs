@@ -38,7 +38,7 @@ fn solved(id: &str) -> Profile {
             },
         )]
         .into(),
-        game: None,
+        ..Profile::default()
     }
 }
 
@@ -253,6 +253,124 @@ fn an_unfinished_game_survives_and_a_changed_level_does_not_accept_it() {
     assert_eq!(saved.layout(&level, &c.cats), Some(layout));
     level.version += 1;
     assert_eq!(saved.layout(&level, &c.cats), None);
+}
+
+fn shipped() -> Content {
+    Content::read(&PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("../../assets/content")).unwrap()
+}
+
+#[test]
+fn a_cat_answers_to_the_name_it_was_given() {
+    let c = shipped();
+    let (cat, own) = (&c.cats[0], c.cats[0].name.as_str());
+    let mut p = Profile::default();
+    for (typed, name) in [
+        ("  Мурзик ", "Мурзик"),
+        ("Ночная   Тень", "Ночная Тень"),
+        ("Әсем", "Әсем"),
+        ("Zoë & Co.", "Zoë & Co."),
+        ("Кот\u{202e}ик\n♥", "Котик"),
+        ("Самый длинный котик в доме", "Самый длинный ко"),
+        ("Пятнадцать букв и", "Пятнадцать букв"),
+        ("   ", own),
+        ("Снова", "Снова"),
+        ("", own),
+    ] {
+        p.rename(cat, typed);
+        assert_eq!(p.name_of(cat), name, "{typed:?}");
+        assert_eq!(p.name_of(&c.cats[1]), c.cats[1].name);
+    }
+    assert!(!p.rename(cat, own), "its own name is not a new one");
+    assert!(p.rename(cat, "Мурзик") && !p.rename(cat, " Мурзик"));
+}
+
+#[test]
+fn names_survive_and_strange_ones_from_a_file_are_tidied() {
+    let t = Temp::new();
+    let f = t.folder();
+    let c = shipped();
+    let mut p = solved("a");
+    p.rename(&c.cats[2], "Мурзик");
+    p.favourite = Some(c.cats[2].id.clone());
+    // a cat from another version of the game keeps its name as well
+    let stranger = CatProfile {
+        name: Some("Гость".into()),
+    };
+    p.cats.insert("stranger".into(), stranger);
+    f.save(&p).unwrap();
+    assert_eq!(f.load::<Profile>().value, p);
+
+    let data = json!({"cats": {c.cats[0].id.clone(): {"name": " \n♥ "}, "x": {"name": "1234567890123456789"}}});
+    let text = json!({"schema": 2, "app": "x", "data": data}).to_string();
+    fs::write(t.0.join("profile.json"), text).unwrap();
+    let p = f.load::<Profile>().value;
+    assert_eq!(p.name_of(&c.cats[0]), c.cats[0].name);
+    assert_eq!(p.cats["x"].name.as_deref(), Some("1234567890123456"));
+}
+
+#[test]
+fn progress_from_before_the_names_is_kept() {
+    let t = Temp::new();
+    let data = json!({"levels": {"a": {"solved": true, "stars": 2}}, "game": null});
+    let text = json!({"schema": 1, "app": "x", "data": data}).to_string();
+    fs::write(t.0.join("profile.json"), text).unwrap();
+    let l = t.folder().load::<Profile>();
+    assert_eq!((l.value, l.notice), (solved("a"), None));
+}
+
+#[test]
+fn cats_are_met_level_by_level() {
+    let c = shipped();
+    let known = |p: &Profile| (0..c.cats.len()).filter(|i| p.knows(&c, *i)).count();
+    let mut p = Profile::default();
+    let mut last = known(&p);
+    assert!((1..c.cats.len()).contains(&last), "somebody is at home");
+    for l in &c.levels {
+        let progress = LevelProgress {
+            solved: true,
+            stars: 1,
+        };
+        p.levels.insert(l.id.clone(), progress);
+        assert!(l.guests.iter().all(|g| p.knows(&c, g.cat)), "{}", l.id);
+        assert!(known(&p) >= last);
+        last = known(&p);
+    }
+    assert_eq!(last, c.cats.len(), "everybody can be met");
+}
+
+#[test]
+fn two_different_cats_lie_on_the_cushion() {
+    let c = shipped();
+    let all = Profile {
+        levels: c
+            .levels
+            .iter()
+            .map(|l| {
+                let progress = LevelProgress {
+                    solved: true,
+                    stars: 3,
+                };
+                (l.id.clone(), progress)
+            })
+            .collect(),
+        ..Profile::default()
+    };
+    for (i, cat) in c.cats.iter().enumerate() {
+        let choose = |p: &Profile| Profile {
+            favourite: Some(cat.id.clone()),
+            ..p.clone()
+        };
+        let (big, small) = choose(&all).pair(&c);
+        assert!(big == i && small != i);
+        // nobody who has not been met yet can sit there
+        let (big, small) = choose(&Profile::default()).pair(&c);
+        assert!(c.cats[big].at_home && c.cats[small].at_home && big != small);
+    }
+    let gone = Profile {
+        favourite: Some("gone".into()),
+        ..Profile::default()
+    };
+    assert_eq!(gone.pair(&c), Profile::default().pair(&c));
 }
 
 #[test]

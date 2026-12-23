@@ -33,6 +33,9 @@ pub fn open(mut commands: Commands, paint: Res<Paint>, game: Res<Game>, library:
         "Играть"
     };
     let level = &library.levels[game.upcoming(&library)].name;
+    let all = library.cats.len();
+    let met = (0..all).filter(|c| game.profile.knows(&library, *c));
+    let met = format!("{} из {all}", met.count());
     commands
         .spawn((
             Home,
@@ -71,12 +74,12 @@ pub fn open(mut commands: Commands, paint: Res<Paint>, game: Res<Game>, library:
                     paint.logo(),
                     Pickable::IGNORE,
                 ));
-                card(p, &paint, play, level);
+                card(p, &paint, play, level, &met);
             });
         });
 }
 
-fn card(p: &mut ChildSpawnerCommands, paint: &Paint, play: &str, level: &str) {
+fn card(p: &mut ChildSpawnerCommands, paint: &Paint, play: &str, level: &str, met: &str) {
     p.spawn((
         Node {
             width: px(CARD),
@@ -110,12 +113,13 @@ fn card(p: &mut ChildSpawnerCommands, paint: &Paint, play: &str, level: &str) {
             line(p, paint, Icon::Go, (play, 24.), level, Act::Play, true);
         });
         let rows = [
-            (Icon::Island, "Острова", Act::Map),
-            (Icon::Gear, "Настройки", Act::Settings),
-            (Icon::Door, "Выйти", Act::Quit),
+            (Icon::Island, "Острова", "", Act::Map),
+            (Icon::Cat, "Котики", met, Act::Cats),
+            (Icon::Gear, "Настройки", "", Act::Settings),
+            (Icon::Door, "Выйти", "", Act::Quit),
         ];
-        for (icon, label, act) in rows {
-            line(p, paint, icon, (label, 21.), "", act, false);
+        for (icon, label, note, act) in rows {
+            line(p, paint, icon, (label, 21.), note, act, false);
         }
         p.spawn((
             Node {

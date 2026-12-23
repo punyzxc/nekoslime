@@ -24,13 +24,20 @@ pub struct Face {
 #[derive(Clone, Debug, PartialEq)]
 pub struct CatDef {
     pub id: String,
+    /// The name it came with; the player may give another one.
     pub name: String,
+    /// A line about its character.
+    pub about: String,
     pub shape: Shape,
     /// sRGB, 0..=1.
     pub color: [f32; 3],
+    /// Colour of its big portrait on the cushion.
+    pub portrait: [f32; 3],
     pub face: Face,
     /// Sleeps while it waits on the table.
     pub sleepy: bool,
+    /// Has always lived here: nobody needs to win a level to meet it.
+    pub at_home: bool,
 }
 
 /// A cat invited to a level and its place on the table.

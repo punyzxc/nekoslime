@@ -6,7 +6,9 @@ mod settings;
 mod writer;
 
 pub use disk::{Document, Folder, Loaded, Notice, SaveError};
-pub use profile::{LevelProgress, Profile, SavedCat, SavedGame};
+pub use profile::{
+    CatProfile, LevelProgress, NAME_LENGTH, Profile, SavedCat, SavedGame, fits_a_name,
+};
 pub use settings::{
     Audio, GlassTone, Msaa, Quality, ScreenMode, Settings, Shadows, TimeOfDay, Video,
 };

@@ -2,7 +2,8 @@
 use crate::{
     Screen,
     cats::{Cats, LightCamera},
-    game::Game,
+    collection::Collection,
+    game::{Game, Library},
     materials::JellyMaterial,
     scene::MainCamera,
     settings::Prefs,
@@ -190,8 +191,8 @@ fn overlay(
 
 // ---- the robot
 
-/// The same way for every computer: the room, the islands, then the table from both sides and with a cat in the hand.
-pub const BENCHMARK: &str = "wait:2; bench:6; click:Острова; wait:2; bench:6; key:Enter; wait:2; \
+/// The same way for every computer: the room, the cats, the islands, then the table from both sides and with a cat in the hand.
+pub const BENCHMARK: &str = "wait:2; bench:6; click:Котики; wait:2; bench:6; key:Esc; wait:1.5; click:Острова; wait:2; bench:6; key:Enter; wait:2; \
     bench:6; key:Tab; wait:1.5; bench:6; key:Tab; wait:1.5; \
     over:1; down; at:0.5,0.5; bench:5; key:Esc; up; quit";
 
@@ -204,6 +205,8 @@ enum Step {
     At(Vec3),
     Button(MouseButton, bool),
     Key(KeyCode, bool),
+    /// One letter of a word.
+    Letter(char),
     /// Pointer over the button with this name.
     Find(String),
     Shot(String),
@@ -238,11 +241,32 @@ fn key(name: &str) -> Result<KeyCode, String> {
         "Left" => KeyCode::ArrowLeft,
         "Right" => KeyCode::ArrowRight,
         "Up" => KeyCode::ArrowUp,
+        "Back" => KeyCode::Backspace,
+        "F" => KeyCode::KeyF,
+        "F2" => KeyCode::F2,
+        "End" => KeyCode::End,
         "F3" => KeyCode::F3,
         "F11" => KeyCode::F11,
         "Ctrl" => KeyCode::ControlLeft,
         _ => return Err(format!("the robot does not know the key {name}")),
     })
+}
+
+/// What a real keyboard says about such a key besides its place: the field for names listens to it.
+fn meaning(code: KeyCode) -> Key {
+    match code {
+        KeyCode::Tab => Key::Tab,
+        KeyCode::Escape => Key::Escape,
+        KeyCode::Enter => Key::Enter,
+        KeyCode::Backspace => Key::Backspace,
+        KeyCode::End => Key::End,
+        KeyCode::ArrowDown => Key::ArrowDown,
+        KeyCode::ArrowLeft => Key::ArrowLeft,
+        KeyCode::ArrowRight => Key::ArrowRight,
+        KeyCode::ArrowUp => Key::ArrowUp,
+        KeyCode::ControlLeft => Key::Control,
+        _ => Key::Unidentified(bevy::input::keyboard::NativeKey::Unidentified),
+    }
 }
 
 impl Robot {
@@ -279,6 +303,7 @@ impl Robot {
                     steps.extend(keys.iter().map(|k| Step::Key(*k, true)));
                     steps.extend(keys.iter().rev().map(|k| Step::Key(*k, false)));
                 }
+                "type" => steps.extend(value.chars().map(Step::Letter)),
                 "click" => {
                     steps.push_back(Step::Find(value.to_owned()));
                     steps.push_back(Step::Button(MouseButton::Left, true));
@@ -330,7 +355,7 @@ fn robot(
     mut window: Single<(Entity, &mut Window), With<PrimaryWindow>>,
     camera: Single<(&Camera, &GlobalTransform), With<MainCamera>>,
     named: Query<(&Name, &UiGlobalTransform, &InheritedVisibility)>,
-    (game, cats): (Res<Game>, Res<Cats>),
+    (game, cats, library, collection): (Res<Game>, Res<Cats>, Res<Library>, Res<Collection>),
     mut meter: ResMut<Meter>,
     card: Card,
     adapter: Res<RenderAdapterInfo>,
@@ -404,7 +429,7 @@ fn robot(
             Step::Key(code, down) => {
                 keys.write(KeyboardInput {
                     key_code: *code,
-                    logical_key: Key::Unidentified(bevy::input::keyboard::NativeKey::Unidentified),
+                    logical_key: meaning(*code),
                     state: if *down {
                         ButtonState::Pressed
                     } else {
@@ -414,6 +439,21 @@ fn robot(
                     repeat: false,
                     window: *entity,
                 });
+                true
+            }
+            Step::Letter(letter) => {
+                // the place of «т» is N: on the first screens this key changes day and night
+                let word = letter.to_string();
+                for state in [ButtonState::Pressed, ButtonState::Released] {
+                    keys.write(KeyboardInput {
+                        key_code: KeyCode::KeyN,
+                        logical_key: Key::Character(word.as_str().into()),
+                        state,
+                        text: state.is_pressed().then(|| word.as_str().into()),
+                        repeat: false,
+                        window: *entity,
+                    });
+                }
                 true
             }
             Step::Shot(name) => {
@@ -479,6 +519,18 @@ fn robot(
                         layout[cat].map_or("none".into(), |p| format!("{},{}", p.at.x, p.at.y))
                     }
                     "screen" => format!("{:?}", screen.get()),
+                    "chosen" => library.cats[collection.chosen].id.clone(),
+                    "favourite" => library.cats[game.profile.pair(&library).0].id.clone(),
+                    "day" => crate::sky::is_day(card.prefs.time).to_string(),
+                    "known" => (0..library.cats.len())
+                        .filter(|c| game.profile.knows(&library, *c))
+                        .count()
+                        .to_string(),
+                    "name" => library
+                        .cats
+                        .iter()
+                        .find(|c| c.id == index)
+                        .map_or("?".into(), |c| game.profile.name_of(c).to_owned()),
                     "rest" => cats.at_rest().to_string(),
                     _ => "?".into(),
                 };
@@ -527,7 +579,7 @@ fn robot(
         robot.steps.pop_front();
         robot.age = 0.;
         robot.from = robot.cursor;
-        if matches!(step, Step::Button(..) | Step::Key(..)) {
+        if matches!(step, Step::Button(..) | Step::Key(..) | Step::Letter(..)) {
             return;
         }
     }
@@ -544,6 +596,8 @@ pub fn plugin(app: &mut App) {
             robot
                 .after(frame_starts)
                 .after(bevy::ecs::message::MessageUpdateSystems)
+                // otherwise a click of the real mouse may slip into the interface before it is thrown away
+                .before(bevy::picking::PickingSystems::Input)
                 .run_if(resource_exists::<Robot>),
         );
 }

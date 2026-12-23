@@ -4,9 +4,9 @@ use std::path::PathBuf;
 const WORLD: &str = r#"{"schema":1,"chapters":[{"id":"w","name":"W"},{"id":"later","name":"L"}]}"#;
 const TABLE: &str = r#"{"schema":1,"things":[{"id":"mug","at":[-4,0],"size":[0,0],"round":0.5}]}"#;
 const CATS: &str = r#"{"schema":1,"cats":[
- {"id":"dot","name":"Dot","cells":[[0,0]],"color":"FFFFFF","face":{"eyes":[0,0],"mouth":0,"spacing":0.15,"height":0.03,"size":1}},
- {"id":"dot-two","name":"Dot","cells":[[0,0]],"color":"FFFFFF","face":{"eyes":[0,0],"mouth":0,"spacing":0.15,"height":0.03,"size":1}},
- {"id":"long","name":"Long","cells":[[0,0],[1,0],[2,0]],"links":[[0,1],[1,2]],"color":"FFFFFF","face":{"eyes":[0,0],"mouth":0,"spacing":0.15,"height":0.03,"size":1}}]}"#;
+ {"id":"dot","at_home":true,"name":"Dot","about":"round","cells":[[0,0]],"color":"FFFFFF","face":{"eyes":[0,0],"mouth":0,"spacing":0.15,"height":0.03,"size":1}},
+ {"id":"dot-two","name":"Dot","about":"round","cells":[[0,0]],"color":"FFFFFF","face":{"eyes":[0,0],"mouth":0,"spacing":0.15,"height":0.03,"size":1}},
+ {"id":"long","name":"Long","about":"long","cells":[[0,0],[1,0],[2,0]],"links":[[0,1],[1,2]],"color":"FFFFFF","face":{"eyes":[0,0],"mouth":0,"spacing":0.15,"height":0.03,"size":1}}]}"#;
 
 const TWICE: &str = r#"{"schema":1,"chapters":[{"id":"w","name":"W"},{"id":"w","name":"W"}]}"#;
 
@@ -120,6 +120,10 @@ fn mistakes_are_named() {
             "unknown field",
         ),
         (Content::parse(WORLD, CATS, TABLE, &[]), "no levels"),
+        (
+            Content::parse(WORLD, r#"{"schema":1,"cats":[]}"#, TABLE, &[]),
+            "`at_home` from the start",
+        ),
         (
             Content::parse(TWICE, CATS, TABLE, &[]),
             "island `w` is there twice",

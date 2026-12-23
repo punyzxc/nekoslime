@@ -10,6 +10,12 @@ fn arc_sd(p: vec2<f32>, r: f32, a0: f32, a1: f32) -> f32 { // angles clockwise o
     if acos(clamp(dot(normalize(p + 1e-5), c), -1.0, 1.0)) < h { return abs(length(p) - r); }
     return min(length(p - r * vec2(cos(a0), sin(a0))), length(p - r * vec2(cos(a1), sin(a1))));
 }
+fn cross2(a: vec2<f32>, b: vec2<f32>) -> f32 { return a.x * b.y - a.y * b.x; }
+fn tri(p: vec2<f32>, a: vec2<f32>, b: vec2<f32>, c: vec2<f32>) -> f32 { // signed distance to a triangle
+    let s = sign(cross2(b - a, c - a));
+    let ins = s * cross2(b - a, p - a) > 0.0 && s * cross2(c - b, p - b) > 0.0 && s * cross2(a - c, p - c) > 0.0;
+    return min(sg(p, a, b), min(sg(p, b, c), sg(p, c, a))) * select(1.0, -1.0, ins);
+}
 // Thin line icons, p in a 20 unit box centred at 0.
 fn icon(i: i32, p: vec2<f32>, aa: f32) -> vec4<f32> {
     var ivory = g.tint.rgb; var d = 1e3; let w = 0.85;
@@ -46,6 +52,22 @@ fn icon(i: i32, p: vec2<f32>, aa: f32) -> vec4<f32> {
     }
     if i == 17 { // a lock
         let q = vec2(abs(p.x), p.y); d = min(min(abs(rbox(p - vec2(0.0, 3.0), vec2(6.2, 4.8), 2.0)), min(arc_sd(p - vec2(0.0, -4.0), 3.5, -3.1416, 0.0), sg(q, vec2(3.5, -4.0), vec2(3.5, -2.0)))), sg(p, vec2(0.0, 2.2), vec2(0.0, 3.8))) - w;
+    }
+    if i == 18 { // the head of a cat
+        let q = vec2(abs(p.x), p.y); let head = (length((p - vec2(0.0, 1.7)) / vec2(7.8, 6.1)) - 1.0) * 6.6;
+        let ear = tri(q, vec2(2.0, -2.6), vec2(6.4, -7.2), vec2(7.2, 0.4)) - 0.9; let k = max(1.6 - abs(head - ear), 0.0);
+        d = min(abs(min(head, ear) - k * k / 6.4) - w, min(length((q - vec2(3.0, 1.4)) / vec2(1.0, 1.35)) - 1.0, sg(q, vec2(0.0, 4.0), vec2(0.9, 4.6)) - 0.55));
+    }
+    if i == 19 || i == 20 { // a heart, full or only its outline
+        let q = vec2(abs(p.x), 5.4 - p.y) / 11.6; var h = 0.0;
+        if q.x + q.y > 1.0 { h = length(q - vec2(0.25, 0.75)) - 0.35355; } else { let m = q - 0.5 * max(q.x + q.y, 0.0); h = sqrt(min(dot(q - vec2(0.0, 1.0), q - vec2(0.0, 1.0)), dot(m, m))) * sign(q.x - q.y); }
+        d = h * 11.6 - 1.1;
+        if i == 19 { ivory = mix(mix(vec3(0.72, 0.10, 0.26), vec3(0.90, 0.24, 0.38), smoothstep(5.0, -6.0, p.y)), mix(vec3(1.0, 0.36, 0.50), vec3(1.0, 0.62, 0.68), smoothstep(5.0, -6.0, p.y)), smoothstep(0.1, 0.5, g.tint.g)); } // deeper on clear glass
+        else { d = abs(d + 0.6) - w; }
+    }
+    if i == 21 { // a pencil
+        let u = vec2(p.x - p.y, p.x + p.y) * 0.7071; // u.x along the pencil, up to the right
+        d = min(min(sg(vec2(u.x, abs(u.y)), vec2(-3.4, 2.4), vec2(6.8, 2.4)), sg(vec2(u.x, abs(u.y)), vec2(6.8, 2.4), vec2(6.8, 0.0))), min(sg(vec2(u.x, abs(u.y)), vec2(-3.4, 2.4), vec2(-8.0, 0.0)), sg(vec2(u.x, abs(u.y)), vec2(3.6, 2.4), vec2(3.6, 0.0)))) - w * 0.9;
     }
     return vec4(ivory, (1.0 - smoothstep(-aa, aa, d)) * select(select(0.96, 0.40, i == 15), 0.62, i == 17));
 }

@@ -22,7 +22,7 @@ pub struct Piece {
     pub color: Vec4,
     /// Angle left to turn, mood, time, top view 0..1.
     pub face: Vec4,
-    /// Nodes, links, bound radius, seed.
+    /// Nodes, links (portrait cats: size against their mesh), bound radius, seed.
     info: Vec4,
     ears: [Vec4; 3],
     /// Right eye, left eye, mouth, coat marking.
@@ -65,11 +65,12 @@ impl Piece {
         ];
     }
 
-    /// Takes the shape of a portrait cat.
-    pub fn set_loaf(&mut self, loaf: &Loaf, seed: f32) {
+    /// Takes the shape of a portrait cat, `size` times bigger than its mesh.
+    pub fn set_loaf(&mut self, loaf: &Loaf, size: f32, seed: f32) {
+        let loaf = loaf.scaled(size);
         let (foot, tip, r1, r2) = loaf.ear;
         self.rest[0] = Vec4::ZERO;
-        self.info = Vec4::new(1., 0., loaf.half.max_element() + 0.1, seed);
+        self.info = Vec4::new(1., size, loaf.half.max_element() + 0.1, seed);
         self.ears = [
             Vec4::new(foot.x, r1, foot.y, foot.z),
             tip.extend(r2),

@@ -22,7 +22,8 @@ impl Place {
         match screen {
             // everybody is on stage while the card gets its shaders ready
             Screen::Loading => None,
-            Screen::Home => Some(Self::Room),
+            // the collection looks at the same cushion
+            Screen::Home | Screen::Cats => Some(Self::Room),
             Screen::Play => Some(Self::Table),
             Screen::Map => Some(Self::Isles),
         }
@@ -112,6 +113,15 @@ pub fn travel(
     }
     if travel.to == Some(*screen.get()) && travel.level.is_none() {
         travel.to = None;
+        return;
+    }
+    if let Some(to) = travel.to
+        && travel.level.is_none()
+        && Place::of(to) == Place::of(*screen.get())
+    {
+        // the same place from another side: only the camera moves
+        travel.to = None;
+        next.set(to);
         return;
     }
     travel.dark = (travel.dark + dt / DOWN).min(1.);

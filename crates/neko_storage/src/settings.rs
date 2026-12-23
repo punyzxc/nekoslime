@@ -12,6 +12,8 @@ pub struct Settings {
     pub top_view: bool,
     pub time: TimeOfDay,
     pub glass: GlassTone,
+    /// Cats under the pointer do not tell their names.
+    pub hide_names: bool,
 }
 
 /// The light and the dark theme are day and night of the little world.

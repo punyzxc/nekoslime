@@ -16,6 +16,7 @@ use bevy::{
     input_focus::InputFocus,
     picking::{hover::HoverMap, pointer::PointerId},
     prelude::*,
+    ui_widgets::TextInput,
     window::{CursorIcon, PrimaryWindow, SystemCursorIcon},
 };
 use neko_content::LevelDef;
@@ -305,6 +306,7 @@ pub fn keys(
     mut game: ResMut<Game>,
     mut prefs: ResMut<Prefs>,
     travel: Res<Travel>,
+    fields: Query<(), With<TextInput>>,
     mut acts: MessageWriter<Act>,
 ) {
     let ctrl = keys.any_pressed([KeyCode::ControlLeft, KeyCode::ControlRight]);
@@ -316,7 +318,8 @@ pub fn keys(
             ScreenMode::Borderless => ScreenMode::Windowed,
         };
     }
-    if *screen.get() == Screen::Loading || alt || travel.busy() {
+    // while a name is written, all other keys belong to it
+    if *screen.get() == Screen::Loading || alt || travel.busy() || !fields.is_empty() {
         return;
     }
     if keys.just_pressed(KeyCode::Escape) {
@@ -324,6 +327,14 @@ pub fn keys(
     }
     if keys.just_pressed(KeyCode::KeyN) {
         acts.write(Act::Daytime);
+    }
+    if *screen.get() == Screen::Cats {
+        if keys.just_pressed(KeyCode::F2) {
+            acts.write(Act::Rename);
+        }
+        if keys.just_pressed(KeyCode::KeyF) {
+            acts.write(Act::Favourite);
+        }
     }
     if *screen.get() != Screen::Play || *panel.get() != Panel::None {
         return;

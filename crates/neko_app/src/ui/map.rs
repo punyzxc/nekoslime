@@ -2,7 +2,7 @@
 use super::{
     Paint,
     home::{EDGE, corner},
-    widgets::{Does, First, Icon, QUIET, SOFT, WARM, button},
+    widgets::{COLUMNS, Does, First, Icon, SOFT, Start, Tile, WARM, back, button},
 };
 use crate::{
     game::{Act, Game, Library},
@@ -10,29 +10,22 @@ use crate::{
     scene::MainCamera,
 };
 use bevy::{
-    input_focus::{
-        FocusCause, InputFocus, InputFocusVisible,
-        tab_navigation::{TabGroup, TabIndex},
-    },
+    input_focus::{InputFocus, tab_navigation::TabGroup},
     picking::hover::Hovered,
     prelude::*,
 };
 
 #[derive(Component)]
 pub struct Map;
-/// A level that may be opened: its place in the rows and its number.
+/// The number of a level that may be opened.
 #[derive(Component)]
-pub struct Cell {
-    place: usize,
-    level: usize,
-}
+pub struct Cell(usize);
 /// Tells which level the player is looking at.
 #[derive(Component)]
 pub struct Caption;
 #[derive(Component)]
 pub struct Sign(String);
 
-const COLUMNS: usize = 4;
 const TILE: Vec2 = Vec2::new(98., 84.);
 const GAP: f32 = 8.;
 
@@ -205,11 +198,12 @@ fn tile(
         node,
         button(if now { WARM } else { SOFT }, 18.),
         Does(Act::Level(level as u8)),
-        Cell { place, level },
+        Cell(level),
+        Tile(place),
         Name::new(format!("Уровень {number}")),
     ));
     if now {
-        tile.insert(First);
+        tile.insert((First, Start));
     }
     tile.with_children(|p| {
         p.spawn(paint.text(&number, 27., 700, 1.));
@@ -233,38 +227,6 @@ fn footer(p: &mut ChildSpawnerCommands, paint: &Paint) {
         p.spawn(space());
         paint.key(p, "← ↑ ↓ →");
         paint.key(p, "Enter");
-    });
-}
-
-fn back(p: &mut ChildSpawnerCommands, paint: &Paint) {
-    p.spawn((
-        Node {
-            position_type: PositionType::Absolute,
-            left: percent(EDGE),
-            top: px(28),
-            height: px(48),
-            ..default()
-        },
-        paint.small(),
-    ))
-    .with_children(|p| {
-        p.spawn((
-            Node {
-                height: percent(100),
-                padding: UiRect::new(px(12), px(16), px(0), px(0)),
-                align_items: AlignItems::Center,
-                column_gap: px(9),
-                ..default()
-            },
-            button(QUIET, 16.),
-            Does(Act::Home),
-            Name::new("В меню"),
-        ))
-        .with_children(|p| {
-            p.spawn(paint.icon(Icon::Left, 22.));
-            p.spawn(paint.text("В меню", 19., 620, 1.));
-            paint.key(p, "Esc");
-        });
     });
 }
 
@@ -330,38 +292,6 @@ pub fn hang_signs(
     }
 }
 
-/// The arrow keys walk over the rows of levels.
-pub fn walk(
-    keys: Res<ButtonInput<KeyCode>>,
-    cells: Query<(Entity, &Cell), With<TabIndex>>,
-    mut focus: ResMut<InputFocus>,
-    mut visible: ResMut<InputFocusVisible>,
-) {
-    let step = [
-        (KeyCode::ArrowLeft, -1),
-        (KeyCode::ArrowRight, 1),
-        (KeyCode::ArrowUp, -(COLUMNS as isize)),
-        (KeyCode::ArrowDown, COLUMNS as isize),
-    ]
-    .iter()
-    .find_map(|(key, step)| keys.just_pressed(*key).then_some(*step));
-    let Some(step) = step else {
-        return;
-    };
-    let here = focus
-        .get()
-        .and_then(|e| cells.get(e).ok())
-        .map(|(_, c)| c.place);
-    let goal = match here {
-        Some(place) => place.checked_add_signed(step),
-        None => Some(0),
-    };
-    if let Some((e, _)) = cells.iter().find(|(_, c)| Some(c.place) == goal) {
-        focus.set(e, FocusCause::Navigated);
-    }
-    visible.0 = true;
-}
-
 /// Writes the name of the level under the pointer, or of the one chosen with the keys.
 pub fn describe(
     library: Res<Library>,
@@ -373,7 +303,7 @@ pub fn describe(
         .iter()
         .find(|(_, _, h)| h.0)
         .or_else(|| cells.iter().find(|(e, ..)| focus.get() == Some(*e)))
-        .map(|(_, c, _)| c.level);
+        .map(|(_, c, _)| c.0);
     let Some(level) = level else {
         return;
     };
