@@ -5,6 +5,7 @@
 mod cats;
 mod game;
 mod hand;
+mod isles;
 mod look;
 mod materials;
 mod place;
@@ -34,6 +35,7 @@ use game::{Game, Library};
 use neko_content::Content;
 use neko_storage::{Notice, Profile, Settings};
 use settings::Prefs;
+use stage::Place;
 use start::{Opened, Options, Store, say};
 use std::{
     path::PathBuf,
@@ -49,6 +51,8 @@ pub enum Screen {
     #[default]
     Loading,
     Home,
+    /// The islands with their levels.
+    Map,
     Play,
 }
 
@@ -186,6 +190,7 @@ fn main() -> ExitCode {
         .add_systems(OnExit(Panel::Pause), hand::release_focus)
         .add_systems(OnExit(Panel::Win), hand::release_focus)
         .add_systems(OnExit(Screen::Home), hand::release_focus)
+        .add_systems(OnExit(Screen::Map), hand::release_focus)
         .add_systems(
             Update,
             (
@@ -214,8 +219,10 @@ fn main() -> ExitCode {
                 (
                     (cats::advance, cats::place, cats::bake_when_needed)
                         .chain()
-                        .run_if(not(in_state(Screen::Home))),
-                    (room::advance, place::sway).run_if(not(in_state(Screen::Play))),
+                        .run_if(stage::on(Place::Table)),
+                    cats::stop_baking.run_if(not(stage::on(Place::Table))),
+                    (room::advance, place::sway).run_if(stage::on(Place::Room)),
+                    place::float.run_if(stage::on(Place::Isles)),
                 )
                     .chain(),
                 scene::breathe,
@@ -299,7 +306,7 @@ fn build(
     let sky = sky::Sky::new(&mut buffers);
     let picture = scene::cameras(&mut commands, &mut images);
 
-    let table = stage::Place::Table.root(&mut commands);
+    let table = Place::Table.root(&mut commands);
     cats::spawn(&mut commands, table, &cats, &mut jelly);
     let cells = scene::build(
         &mut commands,
@@ -315,7 +322,7 @@ fn build(
         &mut bakes,
     );
     let pals = room::Pals::new(&mut buffers);
-    let room = stage::Place::Room.root(&mut commands);
+    let room = Place::Room.root(&mut commands);
     let file = place::PlaceFile::read(&folder.0, "room").unwrap_or_else(|e| or_stop(e));
     let things = file
         .build(
@@ -340,7 +347,25 @@ fn build(
         &mut jelly,
         &mut airs,
     );
-    commands.insert_resource(view::Shots { room: file.camera });
+    let map = place::PlaceFile::read(&folder.0, "isles").unwrap_or_else(|e| or_stop(e));
+    let root = Place::Isles.root(&mut commands);
+    map.build(
+        &mut commands,
+        root,
+        &folder.0,
+        &textures,
+        &sky,
+        &pals.buffer,
+        &|_| f32::MAX,
+        &mut meshes,
+        &mut decor,
+    )
+    .unwrap_or_else(|e| or_stop(e));
+    isles::build(&mut commands, root, &map, &textures, &mut meshes, &mut airs);
+    commands.insert_resource(view::Shots {
+        room: file.camera,
+        isles: map.camera,
+    });
     commands.insert_resource(cats);
     commands.insert_resource(pals);
     commands.insert_resource(cells);

@@ -381,7 +381,8 @@ pub fn cursor(
     }
 }
 
-/// Leaving a panel gives the keys back to the game.
-pub fn release_focus(mut focus: ResMut<InputFocus>) {
+/// Leaving a panel or a place gives the keys back to the game.
+pub fn release_focus(mut focus: ResMut<InputFocus>, mut hand: ResMut<Hand>) {
     focus.clear();
+    hand.hover = None;
 }

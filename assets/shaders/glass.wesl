@@ -37,9 +37,17 @@ fn icon(i: i32, p: vec2<f32>, aa: f32) -> vec4<f32> {
     if i == 14 || i == 15 { // a plump star, full or only its outline
         let a = (fract(atan2(p.x, -p.y) / 6.28319 * 5.0 + 0.5) - 0.5) * 6.28319 / 5.0; let q = length(p) * vec2(sin(abs(a)), cos(a));
         d = dot(q - vec2(0.0, 6.6), normalize(vec2(0.80, 0.60))) * 0.92 - 1.5;
-        if i == 14 { ivory = mix(vec3(1.0, 0.72, 0.30), vec3(1.0, 0.86, 0.56), smoothstep(5.0, -6.0, p.y)) * mix(0.90, 1.0, smoothstep(0.1, 0.5, g.tint.g)); } else { d = abs(d + 0.7) - w * 0.8; }
+        if i == 14 { let up = smoothstep(5.0, -6.0, p.y); ivory = mix(mix(vec3(0.86, 0.36, 0.05), vec3(0.96, 0.52, 0.10), up), mix(vec3(1.0, 0.72, 0.30), vec3(1.0, 0.86, 0.56), up), smoothstep(0.1, 0.5, g.tint.g)); } // deeper on clear glass
+        else { d = abs(d + 0.7) - w * 0.8; }
     }
-    return vec4(ivory, (1.0 - smoothstep(-aa, aa, d)) * select(0.96, 0.40, i == 15));
+    if i == 16 { // a house on an island
+        let q = vec2(abs(p.x), p.y); d = min(min(sg(q, vec2(0.0, 1.6), vec2(8.0, 1.6)), sg(q, vec2(8.0, 1.6), vec2(3.6, 5.4))), sg(q, vec2(3.6, 5.4), vec2(0.0, 8.2)));
+        d = min(d, min(sg(q, vec2(0.0, -8.0), vec2(4.6, -4.0)), sg(q, vec2(3.4, -4.4), vec2(3.4, 1.6)))) - w;
+    }
+    if i == 17 { // a lock
+        let q = vec2(abs(p.x), p.y); d = min(min(abs(rbox(p - vec2(0.0, 3.0), vec2(6.2, 4.8), 2.0)), min(arc_sd(p - vec2(0.0, -4.0), 3.5, -3.1416, 0.0), sg(q, vec2(3.5, -4.0), vec2(3.5, -2.0)))), sg(p, vec2(0.0, 2.2), vec2(0.0, 3.8))) - w;
+    }
+    return vec4(ivory, (1.0 - smoothstep(-aa, aa, d)) * select(select(0.96, 0.40, i == 15), 0.62, i == 17));
 }
 @fragment
 fn fragment(in: UiVertexOutput) -> @location(0) vec4<f32> {

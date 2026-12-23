@@ -17,12 +17,9 @@ pub struct UndoButton;
 
 pub fn open(mut commands: Commands, paint: Res<Paint>, library: Res<Library>, game: Res<Game>) {
     let level = &library.levels[game.level];
-    let mates = library.levels.iter().filter(|l| l.world == level.world);
-    let place = library.levels[..=game.level]
-        .iter()
-        .filter(|l| l.world == level.world)
-        .count();
-    let place = format!("{place} из {}", mates.count());
+    let mates: Vec<_> = library.levels_of(&level.world).collect();
+    let place = mates.iter().take_while(|l| **l < game.level).count() + 1;
+    let place = format!("{place} из {}", mates.len());
     let best = game.progress(&library, game.level).stars;
     commands
         .spawn((

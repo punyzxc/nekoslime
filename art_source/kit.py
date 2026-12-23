@@ -112,6 +112,28 @@ def ball(at, size, turn=0.0, taper=0.0):
     return at, size if isinstance(size, tuple) else (size,) * 3, turn, taper
 
 
+def keep_biggest(o):
+    """The tips of thin drops may come off as crumbs; they go away."""
+    bm = bmesh.new()
+    bm.from_mesh(o.data)
+    left, bodies = set(bm.verts), []
+    while left:
+        body, front = set(), [left.pop()]
+        while front:
+            v = front.pop()
+            body.add(v)
+            for e in v.link_edges:
+                other = e.other_vert(v)
+                if other in left:
+                    left.discard(other)
+                    front.append(other)
+        bodies.append(body)
+    big = max(map(len, bodies))
+    bmesh.ops.delete(bm, geom=[v for b in bodies if len(b) < big * 0.05 for v in b], context="VERTS")
+    bm.to_mesh(o.data)
+    bm.free()
+
+
 def fuse(name, balls, voxel, mat, bumps=(0.0, 1.0), soft=4, faces=4000, smooth=True):
     """Melts eggs into one soft body. `bumps`: how high and how often it is lumpy."""
     bm = bmesh.new()
@@ -119,7 +141,8 @@ def fuse(name, balls, voxel, mat, bumps=(0.0, 1.0), soft=4, faces=4000, smooth=T
         made = bmesh.ops.create_icosphere(bm, subdivisions=3, radius=1)["verts"]
         for v in made:
             thin = 1 - taper * max(-v.co.z, 0) ** 1.2
-            v.co = Vector((v.co.x * thin * size[0], v.co.y * thin * size[2], v.co.z * size[1]))
+            high = size[0] * 0.3 if taper and v.co.z > 0 else size[1]  # a hanging drop is flat on top
+            v.co = Vector((v.co.x * thin * size[0], v.co.y * thin * size[2], v.co.z * high))
         bmesh.ops.transform(bm, matrix=Matrix.Translation(g(*at)) @ Matrix.Rotation(turn, 4, "Z"), verts=made)
     me = bpy.data.meshes.new(name)
     bm.to_mesh(me)
@@ -128,6 +151,7 @@ def fuse(name, balls, voxel, mat, bumps=(0.0, 1.0), soft=4, faces=4000, smooth=T
     bpy.context.scene.collection.objects.link(o)
     modify(o, "REMESH", mode="VOXEL", voxel_size=voxel)
     apply_all(o)
+    keep_biggest(o)
     if bumps[0]:
         normals = [v.normal.copy() for v in o.data.vertices]
         for v, n in zip(o.data.vertices, normals):

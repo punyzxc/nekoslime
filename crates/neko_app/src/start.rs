@@ -43,7 +43,6 @@ impl Options {
                 "--straight" => o.straight = true,
                 "--benchmark" => {
                     o.benchmark = true;
-                    o.straight = true;
                     o.play = Some(crate::probe::BENCHMARK.into());
                 }
                 "--size" => {

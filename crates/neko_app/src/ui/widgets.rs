@@ -37,9 +37,11 @@ pub enum Icon {
     Star,
     /// A star not earned yet.
     Hollow,
+    Island,
+    Lock,
 }
 
-const ICONS: usize = Icon::Hollow as usize;
+const ICONS: usize = Icon::Lock as usize;
 
 /// A pane of glass in all its moods: colour and how much of it covers the scene.
 struct Shade {
@@ -414,7 +416,8 @@ pub fn arrows(
     mut focus: ResMut<InputFocus>,
     mut visible: ResMut<InputFocusVisible>,
 ) {
-    if *screen.get() == Screen::Play && *panel.get() == Panel::None {
+    // the levels of an island lie in rows, `map::walk` knows the way there
+    if matches!(*screen.get(), Screen::Play | Screen::Map) && *panel.get() == Panel::None {
         return;
     }
     let way = if keys.just_pressed(KeyCode::ArrowDown) {

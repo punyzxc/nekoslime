@@ -27,6 +27,12 @@ pub struct PlaceFile {
     /// Things whose names start like this swing by so many radians.
     #[serde(default)]
     sway: BTreeMap<String, f32>,
+    /// Things whose names start like this float up and down by so much, all parts of an island together.
+    #[serde(default)]
+    float: BTreeMap<String, f32>,
+    /// Points of the place that the game needs to know: where smoke rises, where a sign hangs.
+    #[serde(default)]
+    pub marks: BTreeMap<String, [f32; 3]>,
     /// Leaves in front of the lens, the player may switch them off.
     #[serde(default)]
     foliage: Vec<String>,
@@ -64,6 +70,8 @@ enum Kind {
     China,
     Curtain,
     Glow,
+    Cloud,
+    Sky,
 }
 
 #[derive(Deserialize)]
@@ -142,12 +150,30 @@ pub struct Sway {
     phase: f32,
 }
 
+/// Hangs in the air and slowly goes up and down.
+#[derive(Component)]
+pub struct Float {
+    base: Vec3,
+    high: f32,
+    phase: f32,
+}
+
 impl PlaceFile {
     pub fn read(assets: &Path, name: &str) -> Result<Self, String> {
         let path = assets.join("places").join(format!("{name}.json"));
         let text =
             std::fs::read_to_string(&path).map_err(|e| format!("{}: {e}", path.display()))?;
         serde_json::from_str(&text).map_err(|e| format!("{}: {e}", path.display()))
+    }
+
+    /// How a thing called `name` floats.
+    pub fn float(&self, name: &str, base: Vec3) -> Float {
+        let island = self.float.iter().find(|(p, _)| name.starts_with(*p));
+        Float {
+            base,
+            high: island.map_or(0., |(_, high)| *high),
+            phase: island.map_or(0., |(p, _)| p.bytes().map(f32::from).sum::<f32>() * 0.7),
+        }
     }
 
     /// Puts everything on the stage under `root`. `pieces`: the cats whose glow falls on things, `cats`: distance to them.
@@ -206,7 +232,10 @@ impl PlaceFile {
                 ChildOf(root),
             ));
             let kind = self.materials[&part.material].kind;
-            if matches!(kind, Kind::Window | Kind::Shade | Kind::Glow | Kind::Leaf) {
+            if matches!(
+                kind,
+                Kind::Window | Kind::Shade | Kind::Glow | Kind::Leaf | Kind::Cloud | Kind::Sky
+            ) {
                 thing.insert(NotShadowCaster);
             }
             if let Some((_, s)) = self.sway.iter().find(|(p, _)| part.name.starts_with(*p)) {
@@ -216,6 +245,7 @@ impl PlaceFile {
                     phase: part.at.translation.x * 3.1 + part.at.translation.z,
                 });
             }
+            thing.insert(self.float(&part.name, part.at.translation));
             if self.foliage.iter().any(|p| part.name.starts_with(p)) {
                 thing.insert(Leaf);
             }
@@ -381,5 +411,17 @@ pub fn sway(time: Res<Time>, mut things: Query<(&mut Transform, &Sway)>) {
             s * 0.5 * (t * 0.31 + p * 2.).cos(),
             s * (t * 0.53 + p).sin(),
         );
+    }
+}
+
+pub fn float(time: Res<Time>, mut things: Query<(&mut Transform, &Float)>) {
+    let t = time.elapsed_secs();
+    for (mut place, float) in &mut things {
+        if float.high == 0. {
+            continue;
+        }
+        let p = float.phase;
+        let way = Vec3::new(0.35 * (t * 0.23 + p).sin(), (t * 0.46 + p).sin(), 0.);
+        place.translation = float.base + way * float.high;
     }
 }

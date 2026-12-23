@@ -1,17 +1,48 @@
 use neko_content::*;
 use std::path::PathBuf;
 
+const WORLD: &str = r#"{"schema":1,"chapters":[{"id":"w","name":"W"},{"id":"later","name":"L"}]}"#;
 const TABLE: &str = r#"{"schema":1,"things":[{"id":"mug","at":[-4,0],"size":[0,0],"round":0.5}]}"#;
 const CATS: &str = r#"{"schema":1,"cats":[
  {"id":"dot","name":"Dot","cells":[[0,0]],"color":"FFFFFF","face":{"eyes":[0,0],"mouth":0,"spacing":0.15,"height":0.03,"size":1}},
  {"id":"dot-two","name":"Dot","cells":[[0,0]],"color":"FFFFFF","face":{"eyes":[0,0],"mouth":0,"spacing":0.15,"height":0.03,"size":1}},
  {"id":"long","name":"Long","cells":[[0,0],[1,0],[2,0]],"links":[[0,1],[1,2]],"color":"FFFFFF","face":{"eyes":[0,0],"mouth":0,"spacing":0.15,"height":0.03,"size":1}}]}"#;
 
+const TWICE: &str = r#"{"schema":1,"chapters":[{"id":"w","name":"W"},{"id":"w","name":"W"}]}"#;
+
+/// A file of the game itself.
+fn shipped(name: &str) -> String {
+    let dir = PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("../../assets/content");
+    std::fs::read_to_string(dir.join(name)).unwrap()
+}
+
+#[test]
+fn every_level_belongs_to_an_island() {
+    let (cats, table) = (shipped("cats.json"), shipped("table.json"));
+    let level = [("home-01.json".into(), shipped("levels/home-01.json"))];
+    let world = |ids: &str| format!(r#"{{"schema":1,"chapters":[{ids}]}}"#);
+    let (home, later) = (
+        r#"{"id":"home","name":"H"}"#,
+        r#"{"id":"later","name":"L"}"#,
+    );
+
+    let c = Content::parse(&world(&format!("{home},{later}")), &cats, &table, &level).unwrap();
+    assert_eq!(c.levels_of("home").collect::<Vec<_>>(), [0]);
+    assert_eq!(
+        c.levels_of("later").count(),
+        0,
+        "this island is still asleep"
+    );
+
+    let e = Content::parse(&world(later), &cats, &table, &level).unwrap_err();
+    assert!(e.to_string().contains("no island `home`"), "{e}");
+}
+
 fn level(size: &str, cats: &str) -> Result<Content, ContentError> {
     let text = format!(
         r#"{{"schema":1,"id":"t","version":1,"name":"T","world":"w","size":{size},"cats":[{cats}]}}"#
     );
-    Content::parse(CATS, TABLE, &[("t.json".into(), text)])
+    Content::parse(WORLD, CATS, TABLE, &[("t.json".into(), text)])
 }
 
 #[test]
@@ -81,14 +112,18 @@ fn mistakes_are_named() {
             "cats cover 1 cells",
         ),
         (
-            Content::parse(r#"{"schema":2,"cats":[]}"#, TABLE, &[]),
+            Content::parse(WORLD, r#"{"schema":2,"cats":[]}"#, TABLE, &[]),
             "schema 2 is not supported",
         ),
         (
-            Content::parse(r#"{"schema":1,"cats":[],"extra":1}"#, TABLE, &[]),
+            Content::parse(WORLD, r#"{"schema":1,"cats":[],"extra":1}"#, TABLE, &[]),
             "unknown field",
         ),
-        (Content::parse(CATS, TABLE, &[]), "no levels"),
+        (Content::parse(WORLD, CATS, TABLE, &[]), "no levels"),
+        (
+            Content::parse(TWICE, CATS, TABLE, &[]),
+            "island `w` is there twice",
+        ),
     ];
     for (result, want) in cases {
         let e = result.expect_err(want).to_string();

@@ -1,5 +1,5 @@
 //! The JSON files exactly as they are written, and their way into checked types.
-use crate::{CatDef, Face, Guest, LevelDef, MAX_CATS, Thing, board};
+use crate::{CatDef, Chapter, Face, Guest, LevelDef, MAX_CATS, Thing, board};
 use neko_core::{Cell, Puzzle, Shape, Turn};
 use serde::Deserialize;
 
@@ -60,6 +60,37 @@ struct GuestFile {
     #[serde(default)]
     turn: u8,
     wait: [f32; 2],
+}
+
+#[derive(Deserialize)]
+#[serde(deny_unknown_fields)]
+struct WorldFile {
+    schema: u32,
+    chapters: Vec<ChapterFile>,
+}
+
+#[derive(Deserialize)]
+#[serde(deny_unknown_fields)]
+struct ChapterFile {
+    id: String,
+    name: String,
+}
+
+pub fn world(text: &str) -> Result<Vec<Chapter>, String> {
+    let file: WorldFile = serde_json::from_str(text).map_err(|e| e.to_string())?;
+    known_schema(file.schema)?;
+    let mut out: Vec<Chapter> = vec![];
+    for c in file.chapters {
+        good_id(&c.id)?;
+        if out.iter().any(|o| o.id == c.id) {
+            return Err(format!("island `{}` is there twice", c.id));
+        }
+        out.push(Chapter {
+            id: c.id,
+            name: c.name,
+        });
+    }
+    Ok(out)
 }
 
 #[derive(Deserialize)]

@@ -16,7 +16,7 @@ use bevy::{
     image::ImageSampler,
     light::{EnvironmentMapLight, GeneratedEnvironmentMapLight, NotShadowCaster},
     prelude::*,
-    render::render_resource::TextureFormat,
+    render::{render_resource::TextureFormat, view::NoIndirectDrawing},
 };
 use neko_content::Thing;
 use neko_slime::KEY_DIR;
@@ -238,6 +238,9 @@ pub fn cameras(commands: &mut Commands, images: &mut Assets<Image>) -> Picture {
     ));
     commands.spawn((
         Camera3d::default(),
+        // few things, each with its own material: handing them over one by one is quicker
+        // than letting the card sort them out, +10-14 % frames on an RTX 4060
+        NoIndirectDrawing,
         MainCamera,
         Camera {
             order: -1,
@@ -286,6 +289,7 @@ fn light_camera(
     let layer = RenderLayers::layer(1);
     commands.spawn((
         Camera3d::default(),
+        NoIndirectDrawing,
         LightCamera,
         DebandDither::Disabled,
         Camera {

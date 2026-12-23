@@ -19,8 +19,7 @@ use std::collections::VecDeque;
 pub enum Act {
     /// Goes on with the game, or opens the next level when this one is finished.
     Play,
-    /// Opens a level by its number; the map of the islands asks for it.
-    #[allow(dead_code)]
+    /// Opens a level by its number.
     Level(u8),
     Turn,
     Undo,
@@ -35,6 +34,8 @@ pub enum Act {
     /// One step back: closes a panel, or opens the pause.
     Back,
     Home,
+    /// Goes to the islands.
+    Map,
     Quit,
 }
 
@@ -134,6 +135,15 @@ impl Game {
             .chain(0..self.level)
             .find(waits)
             .unwrap_or((self.level + 1) % n)
+    }
+
+    /// The level that «Играть» opens: the one going on, or the next after a finished one.
+    pub fn upcoming(&self, content: &Content) -> usize {
+        if self.session.is_solved() {
+            self.next(content)
+        } else {
+            self.level
+        }
     }
 
     /// What this game is worth if it is finished now: every hint costs a star, the last one always stays.
@@ -437,10 +447,15 @@ pub fn navigate(
                 // while a cat is in the hand, the same key only lets it go
                 Panel::None if playing && game.held.is_none() => next_panel.set(Panel::Pause),
                 Panel::Settings if playing => next_panel.set(Panel::Pause),
+                Panel::None if *screen.get() == Screen::Map => travel.go(Screen::Home),
                 _ => next_panel.set(Panel::None),
             },
             Act::Home => {
                 travel.go(Screen::Home);
+                next_panel.set(Panel::None);
+            }
+            Act::Map => {
+                travel.go(Screen::Map);
                 next_panel.set(Panel::None);
             }
             Act::Quit => {

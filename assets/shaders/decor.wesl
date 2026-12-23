@@ -76,6 +76,32 @@ fn morning(p: vec2<f32>, t: f32) -> vec3<f32> {
     let hill = 0.26 + 0.12 * vn(vec2(p.x * 2.1, 3.0)) + 0.05 * vn(vec2(p.x * 9.0, 8.0));
     return mix(c, vec3(0.42, 0.60, 0.34) * (0.8 + 0.5 * vn(p * 9.0)), smoothstep(hill + 0.07, hill - 0.07, p.y)) * 1.25;
 }
+// ---- around the islands. p in metres of the backdrop
+fn stars(p: vec2<f32>, t: f32) -> vec3<f32> {
+    var c = vec3(0.0);
+    for (var l = 0; l < 2; l++) {
+        let g = p * (2.6 + 2.3 * f32(l)) + f32(l) * 9.1; let i = floor(g); let k = h2(i + 5.0 + f32(l) * 33.0); if k < 0.66 { continue; }
+        let d = length(fract(g) - 0.3 - 0.4 * vec2(h2(i + 1.0), h2(i + 9.0))); let r = 0.030 + 0.055 * (k - 0.66) * 3.0;
+        c += mix(vec3(0.75, 0.78, 1.0), vec3(1.0, 0.86, 0.80), h2(i + 3.0)) * (smoothstep(r, 0.0, d) * 1.5 + 0.10 * exp(-d * d * 60.0)) * (0.62 + 0.38 * sin(t * (0.5 + 1.1 * k) + k * 60.0));
+    }
+    return c;
+}
+fn heaven(p: vec2<f32>, t: f32, day: f32) -> vec3<f32> {
+    let h = p.y - 8.0; let q = vec2(p.x * 0.30 + t * 0.004, h * 0.62); let mist = fbm(q * 2.0 + 3.0 + 0.6 * vec2(vn(q * 1.7), vn(q * 1.7 + 8.0)));
+    let moon = p - vec2(18.4, 14.05); let m = length(moon);
+    var night = vec3(0.0); var noon = vec3(0.0);
+    if day < 1.0 {
+        night = mix(vec3(0.150, 0.075, 0.33), vec3(0.030, 0.026, 0.135), smoothstep(-2.0, 6.5, h)); night = mix(vec3(0.34, 0.15, 0.46), night, smoothstep(-6.0, 1.6, h));
+        night += vec3(0.20, 0.10, 0.36) * smoothstep(0.45, 0.80, mist) * 0.55 + stars(p, t) * (1.0 - 0.8 * smoothstep(0.42, 0.7, mist)) * smoothstep(-3.0, 3.0, h);
+        let bite = length(moon - vec2(0.21, 0.13)); // a young moon
+        night += vec3(1.0, 0.88, 0.76) * smoothstep(0.50, 0.47, m) * mix(0.10, 2.1, smoothstep(0.42, 0.50, bite)) + vec3(0.46, 0.34, 0.70) * (exp(-m * 1.5) * 0.55 + exp(-m * 0.45) * 0.16);
+    }
+    if day > 0.0 {
+        noon = mix(vec3(1.02, 0.80, 0.78), vec3(0.42, 0.62, 1.00), smoothstep(-5.0, 5.5, h)); noon = mix(noon, vec3(1.12, 1.02, 1.02), smoothstep(0.42, 0.78, mist) * 0.55);
+        noon = noon * 1.45 + vec3(1.0, 0.80, 0.50) * (smoothstep(0.60, 0.50, m) * 2.2 + exp(-m * 0.8) * 0.60);
+    }
+    return mix(night, noon, day);
+}
 // ---- drawings, p in a box -1..1
 fn head(p: vec2<f32>) -> f32 { // the head of a cat, for the mug
     let q = vec2(abs(p.x), p.y); let e = max(dot(q - vec2(0.42, 0.62), normalize(vec2(0.86, 0.42))), max(dot(q - vec2(0.42, 0.62), normalize(vec2(-0.62, 0.62))), -(q.y + 0.1))) - 0.06;
@@ -123,11 +149,23 @@ fn fragment(in: VertexOutput, @builtin(front_facing) front: bool) -> FragmentOut
         c = mix(c, look.b.rgb, smoothstep(aa, -aa, d) * smoothstep(0.1, 0.4, N.z));
     } else if K > 7.5 && K < 8.5 { // heavy cloth: the curtain
         c *= 0.75 + 0.5 * fbm(in.uv * vec2(60.0, 9.0)); rough = 0.9; fuzz = 0.12;
-    } else if K > 8.5 { light = look.a.rgb * look.kind.y * mix(1.0, 0.10, day); c *= 0.2; }
+    } else if K > 9.5 && K < 10.5 { // a cloud: a, b its shadow and light by night, day, at the same by day. Light wanders inside it, so nothing here is hard
+        let V = normalize(vb::view.world_position.xyz - P); let q = P.xy * 1.3 + vec2(vb::globals.time * 0.012, 0.0); let curl = vec3(fbm(q * 2.3), fbm(q * 2.3 + 5.0), 0.5) - 0.5;
+        let M = normalize(N + curl * 0.75); let lit = smoothstep(-0.55, 0.95, dot(M, normalize(vec3(-0.45, 0.80, 0.40)))) * (0.55 + 0.45 * soft);
+        let low = smoothstep(-0.9, 0.5, M.y); let edge = pow(1.0 - clamp(dot(N, V), 0.0, 1.0), 2.2);
+        let shadow = mix(look.a.rgb, look.day.rgb * 1.75, day); let bright = mix(look.b.rgb, look.at.rgb, day);
+        light = mix(shadow * (0.62 + 0.38 * low), bright, lit) + bright * edge * 0.30;
+        light += vec3(1.0, 0.46, 0.22) * exp(-dot(P - vec3(0.95, -0.6, 0.4), P - vec3(0.95, -0.6, 0.4)) * 0.20) * 0.10 * (1.0 - day); // the home warms what floats near it
+        c = vec3(0.0); rough = 1.0;
+    } else if K > 10.5 { light = heaven(in.uv, vb::globals.time, day); c = vec3(0.0); rough = 1.0;
+    } else if K > 8.5 { light = c * look.kind.y * mix(1.0, 0.10 + look.at.x, day); c *= 0.2; } // a lamp; at.x: how much of it is left by day
+    if K > 9.5 || (K > 3.5 && K < 4.5) { // the sky, clouds and the window shine by themselves, lamps have nothing to add
+        var own: FragmentOutput; own.color = main_pass_post_lighting_processing(pbr, vec4(light, 1.0)); return own;
+    }
     if K > 5.5 && K < 6.5 { rough = max(rough, 0.55); }
     pbr.material.base_color = vec4(c, 1.0); pbr.material.perceptual_roughness = rough; pbr.N = N;
     var shade = mix(0.30, 1.0, soft * soft); var warm = vec3(0.0); // shadows of soft things are never black
-    if glow > 0.0 { // the cats shine on whatever is near and darken the crease under them
+    if glow * look.kind.w > 0.0 { // the cats shine on whatever is near and darken the crease under them
         for (var id = 0u; id < 2u; id++) {
             let o = P - pieces[id].nodes[0].xyz; if dot(o, o) > 4.0 { continue; }
             let d = max(body_sd(id, P + N * 0.03), 0.0); shade *= mix(1.0, 0.55 + 0.45 * smoothstep(0.0, 0.16, d), select(0.0, 1.0, o.y < 0.2));

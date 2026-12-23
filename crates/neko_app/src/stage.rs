@@ -13,6 +13,8 @@ pub enum Place {
     Room,
     /// The table with the box.
     Table,
+    /// The map of the islands.
+    Isles,
 }
 
 impl Place {
@@ -22,6 +24,7 @@ impl Place {
             Screen::Loading => None,
             Screen::Home => Some(Self::Room),
             Screen::Play => Some(Self::Table),
+            Screen::Map => Some(Self::Isles),
         }
     }
 
@@ -31,6 +34,11 @@ impl Place {
             .spawn((self, Transform::default(), Visibility::Inherited))
             .id()
     }
+}
+
+/// A condition for systems that bring one place to life. While the game is loading, all of them are awake.
+pub fn on(place: Place) -> impl Fn(Res<State<Screen>>) -> bool + Clone {
+    move |screen| Place::of(*screen.get()).is_none_or(|p| p == place)
 }
 
 /// Only the current place is drawn and lit.

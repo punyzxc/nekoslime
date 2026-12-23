@@ -350,6 +350,13 @@ pub fn bake_when_needed(
     }
 }
 
+/// Nobody looks at the table: the last light map stays as it is.
+pub fn stop_baking(mut camera: Single<&mut Camera, With<LightCamera>>) {
+    if camera.is_active {
+        camera.is_active = false;
+    }
+}
+
 /// Bytes on their way to the buffers on the card: the cats of the table, the cats of the room, the hour.
 #[derive(Resource, Default)]
 struct Upload([(Option<AssetId<ShaderBuffer>>, Vec<u8>); 3]);

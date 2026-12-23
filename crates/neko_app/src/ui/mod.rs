@@ -1,6 +1,7 @@
 //! The interface: small, at the edges, with the keys written on the buttons.
 mod home;
 mod hud;
+mod map;
 mod options;
 mod panels;
 pub mod toast;
@@ -23,6 +24,8 @@ pub fn plugin(app: &mut App) {
         .init_resource::<options::Tab>()
         .add_systems(OnEnter(Screen::Home), home::open)
         .add_systems(OnExit(Screen::Home), home::close)
+        .add_systems(OnEnter(Screen::Map), map::open)
+        .add_systems(OnExit(Screen::Map), map::close)
         .add_systems(OnEnter(Screen::Play), hud::open)
         .add_systems(OnExit(Screen::Play), hud::close)
         .add_systems(OnEnter(Panel::Pause), panels::pause)
@@ -40,6 +43,9 @@ pub fn plugin(app: &mut App) {
                 options::switch_tab.run_if(in_state(Panel::Settings)),
                 options::refresh.run_if(in_state(Panel::Settings)),
                 widgets::arrows,
+                (map::walk, map::hang_signs, map::describe)
+                    .chain()
+                    .run_if(in_state(Screen::Map)),
                 widgets::paint_buttons,
                 widgets::follow_sky.run_if(resource_exists::<Sky>),
             )

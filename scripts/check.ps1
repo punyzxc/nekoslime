@@ -11,7 +11,7 @@ function Invoke-Step([string]$Name, [scriptblock]$Run) {
     '{0,-8} ok  {1:N1} s' -f $Name, $watch.Elapsed.TotalSeconds
 }
 
-$scope = if ($Pure) { '--workspace', '--exclude', 'neko_app' } else { , '--workspace' }
+$scope = @(if ($Pure) { '--workspace', '--exclude', 'neko_app' } else { '--workspace' })
 Invoke-Step 'format' { cargo fmt --all --check }
 Invoke-Step 'clippy' { cargo clippy --quiet @scope --all-targets -- -D warnings }
 Invoke-Step 'tests' { cargo test --quiet @scope }

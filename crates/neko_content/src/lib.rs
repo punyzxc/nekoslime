@@ -143,8 +143,17 @@ impl LevelDef {
     }
 }
 
+/// An island of the map. One without levels is still asleep.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct Chapter {
+    pub id: String,
+    pub name: String,
+}
+
 #[derive(Clone, Debug, PartialEq)]
 pub struct Content {
+    /// In the order they are visited.
+    pub chapters: Vec<Chapter>,
     pub cats: Vec<CatDef>,
     /// What stands on the table.
     pub things: Vec<Thing>,
@@ -173,7 +182,12 @@ impl fmt::Display for ContentError {
 impl std::error::Error for ContentError {}
 
 impl Content {
-    /// Reads `cats.json` and every `levels/*.json`; levels are ordered by file name.
+    /// Numbers of the levels of a chapter, in the order they are played.
+    pub fn levels_of(&self, chapter: &str) -> impl Iterator<Item = usize> {
+        (0..self.levels.len()).filter(move |l| self.levels[*l].world == chapter)
+    }
+
+    /// Reads `world.json`, `cats.json` and every `levels/*.json`; levels are ordered by file name.
     pub fn read(dir: &Path) -> Result<Self, ContentError> {
         let text = |path: &Path| {
             std::fs::read_to_string(path).map_err(|e| ContentError {
@@ -196,6 +210,7 @@ impl Content {
             .map(|p| Ok((file_name(p), text(p)?)))
             .collect::<Result<Vec<_>, ContentError>>()?;
         Self::parse(
+            &text(&dir.join("world.json"))?,
             &text(&dir.join("cats.json"))?,
             &text(&dir.join("table.json"))?,
             &levels,
@@ -204,10 +219,15 @@ impl Content {
 
     /// Same as [`Content::read`] for texts already in memory: `levels` are pairs of file name and text.
     pub fn parse(
+        world: &str,
         cats: &str,
         table: &str,
         levels: &[(String, String)],
     ) -> Result<Self, ContentError> {
+        let chapters = file::world(world).map_err(|what| ContentError {
+            file: "world.json".into(),
+            what,
+        })?;
         let cats = file::cats(cats).map_err(|what| ContentError {
             file: "cats.json".into(),
             what,
@@ -217,6 +237,7 @@ impl Content {
             what,
         })?;
         let mut content = Self {
+            chapters,
             cats,
             things,
             levels: vec![],
@@ -228,6 +249,12 @@ impl Content {
                     file: name.clone(),
                     what,
                 })?;
+            if !content.chapters.iter().any(|c| c.id == level.world) {
+                return Err(ContentError {
+                    file: name.clone(),
+                    what: format!("there is no island `{}` in world.json", level.world),
+                });
+            }
             if content.levels.iter().any(|l| l.id == level.id) {
                 return Err(ContentError {
                     file: name.clone(),

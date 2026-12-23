@@ -54,6 +54,7 @@ pub fn pause(mut commands: Commands, paint: Res<Paint>) {
                 wide(p, &paint, "Продолжить", "Esc", WARM, Act::Back).insert(First);
                 wide(p, &paint, "Начать заново", "", SOFT, Act::Restart);
                 wide(p, &paint, "Настройки", "", SOFT, Act::Settings);
+                wide(p, &paint, "Острова", "", SOFT, Act::Map);
                 wide(p, &paint, "В меню", "", SOFT, Act::Home);
             });
         });

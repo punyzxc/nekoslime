@@ -47,6 +47,7 @@ fn table(u: f32) -> Shot {
 #[derive(Resource)]
 pub struct Shots {
     pub room: Shot,
+    pub isles: Shot,
 }
 
 pub fn move_camera(
@@ -78,6 +79,7 @@ pub fn move_camera(
     let shot = match here {
         Place::Table => table(view.top()),
         Place::Room => shots.room,
+        Place::Isles => shots.isles,
     };
     let look = mouse
         .0

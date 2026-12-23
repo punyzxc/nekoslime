@@ -22,7 +22,7 @@ pub struct Home;
 #[derive(Component)]
 pub struct LogoPlace;
 
-const EDGE: f32 = 5.4;
+pub const EDGE: f32 = 5.4;
 const CARD: f32 = 430.;
 
 pub fn open(mut commands: Commands, paint: Res<Paint>, game: Res<Game>, library: Res<Library>) {
@@ -32,12 +32,7 @@ pub fn open(mut commands: Commands, paint: Res<Paint>, game: Res<Game>, library:
     } else {
         "Играть"
     };
-    let level = if game.session.is_solved() {
-        game.next(&library)
-    } else {
-        game.level
-    };
-    let level = &library.levels[level].name;
+    let level = &library.levels[game.upcoming(&library)].name;
     commands
         .spawn((
             Home,
@@ -57,7 +52,7 @@ pub fn open(mut commands: Commands, paint: Res<Paint>, game: Res<Game>, library:
                 Node {
                     position_type: PositionType::Absolute,
                     left: percent(EDGE),
-                    top: percent(12.5),
+                    top: percent(11.),
                     flex_direction: FlexDirection::Column,
                     ..default()
                 },
@@ -115,6 +110,7 @@ fn card(p: &mut ChildSpawnerCommands, paint: &Paint, play: &str, level: &str) {
             line(p, paint, Icon::Go, (play, 24.), level, Act::Play, true);
         });
         let rows = [
+            (Icon::Island, "Острова", Act::Map),
             (Icon::Gear, "Настройки", Act::Settings),
             (Icon::Door, "Выйти", Act::Quit),
         ];
@@ -207,7 +203,7 @@ fn brand(p: &mut ChildSpawnerCommands, paint: &Paint) {
 }
 
 /// Day and night in the upper right corner.
-fn corner(p: &mut ChildSpawnerCommands, paint: &Paint) {
+pub fn corner(p: &mut ChildSpawnerCommands, paint: &Paint) {
     p.spawn((
         Node {
             position_type: PositionType::Absolute,

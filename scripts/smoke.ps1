@@ -1,0 +1,29 @@
+# Plays the packaged game the way a person would, twice: the second start must remember the first one.
+# The folder is copied to a path with spaces and Cyrillic letters, because people unpack games into such places.
+param([string]$Folder = (Join-Path $PSScriptRoot '../dist/NekoSlime'))
+$ErrorActionPreference = 'Stop'
+if (-not (Test-Path (Join-Path $Folder 'NekoSlime.exe'))) { throw "There is no game in $Folder, run scripts/package.ps1 first" }
+
+$work = Join-Path ([IO.Path]::GetTempPath()) "Проверка игры $PID"
+$game = Join-Path $work 'Мои игры/NekoSlime'
+$saves = Join-Path $work 'Мои сохранения'
+New-Item -ItemType Directory -Force (Split-Path $game), $saves | Out-Null
+Copy-Item $Folder $game -Recurse
+
+function Invoke-Game([string]$Name, [string]$Play) {
+    $log = Join-Path $work "$Name.txt"
+    $run = Start-Process (Join-Path $game 'NekoSlime.exe') -PassThru -WorkingDirectory $work -RedirectStandardOutput $log -ArgumentList @(
+        '--data', "`"$saves`"", '--size', '1280x720', '--play', "`"$Play`"")
+    if (-not $run.WaitForExit(60000)) { $run.Kill(); throw "${Name}: the game did not finish in a minute" }
+    $bad = Select-String -Path $log -Pattern 'ERROR|FAIL|panicked' | ForEach-Object Line
+    if ($run.ExitCode -or $bad) { throw "${Name}: exit code $($run.ExitCode)`n$($bad -join "`n")" }
+    "$Name ok"
+}
+
+try {
+    Invoke-Game 'first start' ('wait:1.5; expect:screen=Home; click:Острова; wait:2; expect:screen=Map; key:Enter; wait:2;' +
+        'expect:screen=Play; key:H; wait:2; expect:placed=1; key:Z; wait:1; expect:placed=0; key:H; wait:2; expect:placed=1; quit')
+    if (-not (Test-Path (Join-Path $saves 'profile.json'))) { throw 'The game was not saved' }
+    Invoke-Game 'second start' 'wait:1.5; expect:screen=Home; key:Enter; wait:2; expect:screen=Play; expect:placed=1; quit'
+}
+finally { Remove-Item $work -Recurse -Force }

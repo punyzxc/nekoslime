@@ -3,12 +3,14 @@ use crate::{
     Screen,
     cats::{Cats, LightCamera},
     game::Game,
+    materials::JellyMaterial,
     scene::MainCamera,
     settings::Prefs,
     start::{Options, Store},
 };
 use bevy::{
     diagnostic::DiagnosticsStore,
+    ecs::system::SystemParam,
     input::{
         ButtonState,
         keyboard::{Key, KeyboardInput},
@@ -101,24 +103,37 @@ fn work_ends(mut m: ResMut<Meter>) {
     }
 }
 
-/// Milliseconds of the video card in one frame.
-fn card_time(d: &DiagnosticsStore, layers: u32) -> f64 {
-    d.iter()
-        .filter(|x| x.path().as_str().contains("elapsed_gpu"))
-        .filter(|x| {
-            x.measurement()
-                .is_some_and(|m| m.time.elapsed().as_secs_f32() < 1.)
-        })
-        .filter_map(|x| {
-            // passes that run several times in a frame are averaged under one name
-            let times = if x.path().as_str().contains("transmissive") {
-                layers
-            } else {
-                1
-            };
-            Some(x.average()? * f64::from(times))
-        })
-        .sum()
+/// How long the graphics card works on a frame.
+#[derive(SystemParam)]
+struct Card<'w, 's> {
+    diagnostics: Res<'w, DiagnosticsStore>,
+    prefs: Res<'w, Prefs>,
+    jellies: Query<'w, 's, &'static ViewVisibility, With<MeshMaterial3d<JellyMaterial>>>,
+}
+
+impl Card<'_, '_> {
+    fn time(&self) -> f64 {
+        // see-through bodies are drawn in layers, never more of them than bodies
+        let bodies = self.jellies.iter().filter(|v| v.get()).count();
+        let layers = (self.prefs.video.jelly_layers as usize).min(bodies);
+        self.diagnostics
+            .iter()
+            .filter(|x| x.path().as_str().contains("elapsed_gpu"))
+            .filter(|x| {
+                x.measurement()
+                    .is_some_and(|m| m.time.elapsed().as_secs_f32() < 1.)
+            })
+            .filter_map(|x| {
+                // passes that run several times in a frame are averaged under one name
+                let times = if x.path().as_str().contains("transmissive") {
+                    layers as f64
+                } else {
+                    1.
+                };
+                Some(x.average()? * times)
+            })
+            .sum()
+    }
 }
 
 #[derive(Component)]
@@ -129,8 +144,7 @@ fn overlay(
     keys: Res<ButtonInput<KeyCode>>,
     time: Res<Time<Real>>,
     meter: Res<Meter>,
-    diagnostics: Res<DiagnosticsStore>,
-    prefs: Res<Prefs>,
+    card: Card,
     mut shown: Query<(Entity, &mut Text), With<Overlay>>,
     mut age: Local<f32>,
 ) {
@@ -169,15 +183,16 @@ fn overlay(
             r.p95,
             r.low,
             r.work,
-            card_time(&diagnostics, prefs.video.jelly_layers)
+            card.time()
         );
     }
 }
 
 // ---- the robot
 
-/// The same scene for every computer: both views, a cat in the hand, everybody at rest.
-pub const BENCHMARK: &str = "wait:2; bench:8; key:Tab; wait:1.5; bench:8; key:Tab; wait:1.5; \
+/// The same way for every computer: the room, the islands, then the table from both sides and with a cat in the hand.
+pub const BENCHMARK: &str = "wait:2; bench:6; click:Острова; wait:2; bench:6; key:Enter; wait:2; \
+    bench:6; key:Tab; wait:1.5; bench:6; key:Tab; wait:1.5; \
     over:1; down; at:0.5,0.5; bench:5; key:Esc; up; quit";
 
 #[derive(Clone, Debug)]
@@ -220,6 +235,8 @@ fn key(name: &str) -> Result<KeyCode, String> {
         "Esc" => KeyCode::Escape,
         "Enter" => KeyCode::Enter,
         "Down" => KeyCode::ArrowDown,
+        "Left" => KeyCode::ArrowLeft,
+        "Right" => KeyCode::ArrowRight,
         "Up" => KeyCode::ArrowUp,
         "F3" => KeyCode::F3,
         "F11" => KeyCode::F11,
@@ -313,9 +330,9 @@ fn robot(
     mut window: Single<(Entity, &mut Window), With<PrimaryWindow>>,
     camera: Single<(&Camera, &GlobalTransform), With<MainCamera>>,
     named: Query<(&Name, &UiGlobalTransform, &InheritedVisibility)>,
-    (game, cats, prefs): (Res<Game>, Res<Cats>, Res<Prefs>),
+    (game, cats): (Res<Game>, Res<Cats>),
     mut meter: ResMut<Meter>,
-    diagnostics: Res<DiagnosticsStore>,
+    card: Card,
     adapter: Res<RenderAdapterInfo>,
     shots: Query<(), With<Screenshot>>,
     (mut all, mut moves, mut clicks, mut keys): (
@@ -416,17 +433,18 @@ fn robot(
                 if done {
                     let r = meter.report();
                     let line = format!(
-                        "bench {}x{} top={} focused={} fps={:.1} median={:.2} p95={:.2} low1={:.1} cpu={:.2} gpu={:.2} bakes={}/{} card=\"{}\"",
+                        "bench {}x{} {:?} top={} focused={} fps={:.1} median={:.2} p95={:.2} low1={:.1} cpu={:.2} gpu={:.2} bakes={}/{} card=\"{}\"",
                         window.physical_width(),
                         window.physical_height(),
-                        prefs.top_view,
+                        screen.get(),
+                        card.prefs.top_view,
                         window.focused,
                         r.fps,
                         r.median,
                         r.p95,
                         r.low,
                         r.work,
-                        card_time(&diagnostics, prefs.video.jelly_layers),
+                        card.time(),
                         meter.bakes,
                         meter.frames.len(),
                         adapter.name,
@@ -437,7 +455,8 @@ fn robot(
                     {
                         note(&folder.path().join("benchmark.txt"), &line);
                     }
-                    for d in diagnostics
+                    for d in card
+                        .diagnostics
                         .iter()
                         .filter(|d| d.path().as_str().contains("elapsed_gpu"))
                     {
