@@ -38,7 +38,8 @@ pub const REFLECTIONS_DAY: f32 = 440.;
 /// The same for the stickers.
 pub const REFLECTIONS_STICKER: f32 = 630.;
 pub const SHADE_GLOW: f32 = 0.55;
-pub const FAIRY_GLOW: f32 = 7.;
+/// Bulbs of the garland by night.
+pub const BULB_GLOW: f32 = 2.7;
 
 // the cats of the room: from the lamp by night, from the window by day
 pub const ROOM_LAMP: (Vec3, Vec3) = (Vec3::new(0.88, 0.32, -0.12), Vec3::new(2.9, 1.95, 1.25));

@@ -95,6 +95,72 @@ pub fn lathe(prof: &[(f32, f32)]) -> Mesh {
     }
     finish(p, nn, ix)
 }
+/// A round wire that goes through all the points.
+pub fn wire(points: &[Vec3], r: f32) -> Mesh {
+    const SIDES: u32 = 7;
+    let (mut p, mut nn, mut ix) = (vec![], vec![], vec![]);
+    for (i, at) in points.iter().enumerate() {
+        let (a, b) = (
+            points[i.saturating_sub(1)],
+            points[(i + 1).min(points.len() - 1)],
+        );
+        let along = (b - a).normalize_or(Vec3::X);
+        let side = along.cross(Vec3::Y).normalize_or(Vec3::Z);
+        let up = side.cross(along);
+        for k in 0..SIDES {
+            let t = k as f32 / SIDES as f32 * std::f32::consts::TAU;
+            let out = side * t.cos() + up * t.sin();
+            p.push(*at + out * r);
+            nn.push(out);
+        }
+    }
+    for i in 0..points.len() as u32 - 1 {
+        for k in 0..SIDES {
+            let (a, b) = (i * SIDES + k, i * SIDES + (k + 1) % SIDES);
+            ix.extend([a, a + SIDES, b, b, a + SIDES, b + SIDES]);
+        }
+    }
+    finish(p, nn, ix)
+}
+
+/// A flat square for a soft glow. UV: 0..1 across it, and the number of the glow is added to the first one.
+pub fn halo(size: f32, own: f32) -> Mesh {
+    let half = size / 2.;
+    let corner = |x: f32, y: f32| Vec3::new(x * half, y * half, 0.);
+    let p = vec![
+        corner(-1., -1.),
+        corner(1., -1.),
+        corner(1., 1.),
+        corner(-1., 1.),
+    ];
+    // whole parts tell which glow it is, the rest is the place in it
+    let k = (own * 100.).round() * 2.;
+    let uv = vec![[k, 0.], [k + 1., 0.], [k + 1., 1.], [k, 1.]];
+    finish(p, vec![Vec3::Z; 4], vec![0, 1, 2, 0, 2, 3])
+        .with_inserted_attribute(Mesh::ATTRIBUTE_UV_0, uv)
+}
+
+pub fn merged(things: impl IntoIterator<Item = (Mesh, Transform)>) -> Option<Mesh> {
+    things
+        .into_iter()
+        .map(|(mesh, at)| mesh.transformed_by(at))
+        .reduce(|mut all, one| {
+            // all of them have the same attributes, so nothing can go wrong here
+            let _ = all.merge(&one);
+            all
+        })
+}
+
+/// Many small things with the same paint as one mesh. `mark` goes to all points of a thing, the shader reads it as UV.
+pub fn together(things: impl IntoIterator<Item = (Mesh, Transform, Vec2)>) -> Option<Mesh> {
+    merged(things.into_iter().map(|(mesh, at, mark)| {
+        let n = mesh.count_vertices();
+        let marks = vec![mark.to_array(); n];
+        let mesh = mesh.with_inserted_attribute(Mesh::ATTRIBUTE_UV_0, marks);
+        (mesh, at)
+    }))
+}
+
 fn finish(p: Vec<Vec3>, nn: Vec<Vec3>, ix: Vec<u32>) -> Mesh {
     let uv = vec![[0f32; 2]; p.len()];
     Mesh::new(

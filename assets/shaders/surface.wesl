@@ -2,10 +2,11 @@ import bevy_pbr::render::{
     forward_io::FragmentOutput,
     pbr_fragment::pbr_input_from_standard_material,
     pbr_functions::{apply_pbr_lighting, main_pass_post_lighting_processing},
+    mesh_view_bindings as vb,
 };
 import super::edge::{Inside, whole};
 import super::field::{Received, pieces, ground, KEY_DIR};
-struct Surf { kind: vec4<f32>, a: vec4<f32>, b: vec4<f32> } // x: 0 rim, 1 cells, 2 linen, 3 desk, 4 plain
+struct Surf { kind: vec4<f32>, a: vec4<f32>, b: vec4<f32> } // x: 0 rim, 1 cells, 2 linen, 3 desk, 4 plain, 5 leaf, 6 glowing, 7 bulb
 @group(constants::MATERIAL_BIND_GROUP) @binding(101) var<uniform> surf: Surf;
 @group(constants::MATERIAL_BIND_GROUP) @binding(102) var wood_a: texture_2d<f32>;
 @group(constants::MATERIAL_BIND_GROUP) @binding(103) var wood_s: sampler;
@@ -116,6 +117,15 @@ fn fragment(point: Inside, @builtin(front_facing) front: bool) -> FragmentOutput
         let pl = floor(P.z / 1.7); let w = wood(P.x + pl * 3.1, fract(P.z / 1.7), h2(vec2(pl, 2.0)), 0.62);
         let e = min(fract(P.z / 1.7), 1.0 - fract(P.z / 1.7)) * 1.7;
         c = w.c * surf.a.rgb * mix(0.3, 1.0, smoothstep(0.0, 0.02, e)); rough = w.r * 0.85; N = normalize(N + vec3(w.n.x, 0.0, w.n.y) * 0.35);
+    }
+    if surf.kind.x > 6.5 { // a bulb: warm all through by night, a drop of amber glass by day; uv.x is its own number
+        let V = normalize(vb::view.world_position.xyz - P); let f = clamp(dot(N, V), 0.0, 1.0); let day = sky[0].x; let t = vb::globals.time;
+        let live = 0.88 + 0.12 * sin(t * (0.6 + 0.7 * in.uv.x) + in.uv.x * 40.0);
+        let heart = mix(vec3(1.0, 0.30, 0.055), vec3(1.0, 0.74, 0.38), f * f) * (0.35 + 0.95 * f * f) * surf.kind.y * live;
+        let glass = mix(vec3(0.50, 0.20, 0.05), vec3(1.0, 0.66, 0.28), pow(f, 0.8));
+        pbr.material.base_color = vec4(glass * 0.7, 1.0); pbr.material.perceptual_roughness = 0.12; pbr.N = N;
+        let shine = apply_pbr_lighting(pbr).rgb;
+        var own: FragmentOutput; own.color = main_pass_post_lighting_processing(pbr, vec4(shine * mix(0.5, 1.0, day) + heart * (1.0 - day) + glass * 0.42 * day, 1.0)); return own;
     }
     if surf.kind.x > 4.5 { // leaf: waxy blade with a midrib, lit through
         let rib = smoothstep(0.035, 0.0, abs(in.uv.x)); let vein = smoothstep(0.25, 0.0, abs(fract((in.uv.y - abs(in.uv.x) * 0.55) * 9.0) - 0.5)) * 0.5;

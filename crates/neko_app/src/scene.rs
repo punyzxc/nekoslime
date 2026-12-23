@@ -202,7 +202,8 @@ pub fn build(
     };
     let floor = table(&mut b);
     let mug = desk_things(&mut b, things);
-    lamp_and_garland(&mut b);
+    lamp(&mut b);
+    let bulbs = garland(&mut b);
     foliage(&mut b);
 
     let quad = meshes.add(Rectangle::new(1., 1.));
@@ -230,6 +231,22 @@ pub fn build(
         Dust(3.2),
         ChildOf(root),
     ));
+    // the glow around the bulbs, turned to the player
+    let look_up = Quat::from_rotation_x(-52f32.to_radians());
+    let halos = bulbs.iter().enumerate().map(|(i, p)| {
+        let own = (i as f32 * 0.618).fract();
+        let halo = props::halo(1.05, own);
+        (halo, Transform::from_translation(*p).with_rotation(look_up))
+    });
+    if let Some(mesh) = props::merged(halos) {
+        commands.spawn((
+            Mesh3d(meshes.add(mesh)),
+            MeshMaterial3d(airs.add(air(3.))),
+            NotShadowCaster,
+            AirLayer,
+            ChildOf(root),
+        ));
+    }
     lights(commands, root);
     Cells(floor)
 }
@@ -449,7 +466,7 @@ fn desk_things(b: &mut Builder, things: &[Thing]) -> Vec3 {
     at
 }
 
-fn lamp_and_garland(b: &mut Builder) {
+fn lamp(b: &mut Builder) {
     let at = Vec3::new(-3.15, CLOTH, -3.20);
     b.commands.spawn((
         PointLight {
@@ -488,20 +505,98 @@ fn lamp_and_garland(b: &mut Builder) {
         (0.0, 1.94),
     ];
     b.put_without_shadow(props::lathe(&cone), &shade, place);
-    for i in 0..9 {
-        let u = i as f32 / 8.;
-        let strength = look::FAIRY_GLOW * (0.7 + 0.5 * (i as f32 * 2.4).sin().abs());
-        let m = b.glowing(Vec3::new(1.0, 0.40, 0.10), strength);
-        b.put_without_shadow(
-            Sphere::new(0.055).mesh().build(),
-            &m,
-            Transform::from_xyz(
-                -1.6 + 8.2 * u,
-                0.1 + 0.25 * (u * 9.).sin().abs(),
-                -4.15 - 0.55 * (u * 5.3 + 0.6).sin(),
-            ),
-        );
+}
+
+/// Where the garland is fastened behind the table; between two hooks it hangs down in a soft arc.
+const HOOKS: [Vec3; 4] = [
+    Vec3::new(-6.6, 0.34, -4.7),
+    Vec3::new(-0.75, 0.24, -4.9),
+    Vec3::new(3.55, 0.28, -4.8),
+    Vec3::new(8.1, 0.36, -4.6),
+];
+const SAG: f32 = 0.60;
+/// Bulbs in one arc.
+const BULBS: usize = 6;
+
+/// A wire with small sockets and glass drops, and a warm glow around every one of them. Returns the middles of the bulbs.
+fn garland(b: &mut Builder) -> Vec<Vec3> {
+    let point = |arc: usize, u: f32| {
+        let straight = HOOKS[arc].lerp(HOOKS[arc + 1], u);
+        straight - Vec3::Y * SAG * 4. * u * (1. - u)
+    };
+    let mut way = vec![];
+    let mut hang = vec![];
+    for arc in 0..HOOKS.len() - 1 {
+        way.extend((0..24).map(|i| point(arc, i as f32 / 24.)));
+        hang.extend((0..BULBS).map(|i| point(arc, (i as f32 + 0.5) / BULBS as f32)));
     }
+    way.push(HOOKS[HOOKS.len() - 1]);
+    let dark = b.plain("4A3A30", 0.6);
+    let socket = [
+        (0.0, 0.02),
+        (0.030, 0.015),
+        (0.034, 0.0),
+        (0.036, -0.085),
+        (0.030, -0.10),
+        (0.0, -0.10),
+    ];
+    // a drop of glass: narrow in the socket, round below
+    let drop = [
+        (0.026, -0.085),
+        (0.036, -0.115),
+        (0.062, -0.165),
+        (0.084, -0.215),
+        (0.093, -0.265),
+        (0.086, -0.315),
+        (0.064, -0.355),
+        (0.032, -0.380),
+        (0.0, -0.388),
+    ];
+    let at = |p: &Vec3, i: usize| {
+        // nothing hangs quite straight
+        let lean = 0.10 * (i as f32 * 2.7).sin();
+        Transform::from_translation(*p).with_rotation(Quat::from_rotation_z(lean))
+    };
+    let sockets = hang.iter().enumerate();
+    let sockets = sockets.map(|(i, p)| (props::lathe(&socket), at(p, i), Vec2::ZERO));
+    let string = (props::wire(&way, 0.013), Transform::IDENTITY, Vec2::ZERO);
+    if let Some(mesh) = props::together(std::iter::once(string).chain(sockets)) {
+        b.put_without_shadow(mesh, &dark, Transform::IDENTITY);
+    }
+    let bulbs = hang.iter().enumerate();
+    let bulbs = bulbs.map(|(i, p)| {
+        let own = Vec2::new((i as f32 * 0.618).fract(), 0.);
+        (props::lathe(&drop), at(p, i), own)
+    });
+    if let Some(mesh) = props::together(bulbs) {
+        let glass = b.surface_on(
+            StandardMaterial {
+                reflectance: 0.5,
+                ..default()
+            },
+            Vec4::new(7., look::BULB_GLOW, 0., 0.),
+            Vec4::ONE,
+            Vec4::new(0., 0., 0., 0.12),
+        );
+        b.put_without_shadow(mesh, &glass, Transform::IDENTITY);
+    }
+    // what the bulbs give to the cloth and to the wire
+    for x in [0.9, 5.2] {
+        b.commands.spawn((
+            PointLight {
+                range: 3.6,
+                shadow_maps_enabled: false,
+                ..default()
+            },
+            Shine::new(("FFA04E", 9000.), ("FFA04E", 0.)),
+            Transform::from_xyz(x, -0.05, -4.35),
+            ChildOf(b.root),
+        ));
+    }
+    hang.iter()
+        .enumerate()
+        .map(|(i, p)| at(p, i).transform_point(Vec3::Y * -0.25))
+        .collect()
 }
 
 /// Leaves close to the lens.

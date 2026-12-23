@@ -173,7 +173,7 @@ impl Material for LightBake {
     }
 }
 
-/// What hangs in the air. `look`: 0 steam, 1 dust or 2 rays of the sun and the moon, how strong, aspect of the picture.
+/// What hangs in the air. `look`: 0 steam, 1 dust, 2 rays of the sun and the moon or 3 the glow of the garland, how strong, aspect of the picture.
 #[derive(Asset, AsBindGroup, TypePath, Debug, Clone)]
 pub struct Air {
     #[uniform(0)]
