@@ -236,11 +236,12 @@ impl Pals {
             }
             piece.set_loaf(&LOAVES[i], seat.size, seed(i));
             piece.set_pose(&self.herd, i);
-            piece.color = seat.color;
+            let deep = 1f32.lerp(look::ROOM_DAY_DENSE, self.day);
+            piece.color = seat.color * Vec4::new(1., 1., 1., deep);
             let (lamp, window) = (look::ROOM_LAMP, look::ROOM_WINDOW);
             piece.set_light(
                 lamp.0.lerp(window.0, self.day),
-                lamp.1.lerp(window.1, self.day),
+                lamp.1.lerp(window.1 * look::ROOM_DAY_LIGHT, self.day),
             );
             piece.look = Vec4::new(seat.eyes[0], seat.eyes[1], seat.mouth, seat.mark);
             piece.trim = seat.trim.truncate().extend(piece.trim.w);

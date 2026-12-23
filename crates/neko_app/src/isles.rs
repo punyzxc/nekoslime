@@ -54,8 +54,8 @@ pub struct Crane {
 /// Where a crane goes round: the middle, how wide, seconds for one round.
 const ROUNDS: [(Vec3, Vec3, f32); 3] = [
     (Vec3::new(0.2, 1.75, -0.3), Vec3::new(3.3, 0.35, 2.7), 31.),
-    (Vec3::new(0.6, 1.60, -4.6), Vec3::new(8.8, 0.90, 5.4), -74.),
-    (Vec3::new(-1.2, 2.30, -5.6), Vec3::new(4.6, 0.55, 3.6), 47.),
+    (Vec3::new(0.6, 3.15, -4.6), Vec3::new(8.8, 0.45, 5.4), -74.),
+    (Vec3::new(-1.2, 2.65, -5.6), Vec3::new(4.6, 0.45, 3.6), 47.),
 ];
 
 impl Crane {
@@ -71,17 +71,25 @@ impl Crane {
     }
 }
 
+/// Every crane begins at another place of its way.
+fn own(who: usize) -> f32 {
+    who as f32 * 2.3
+}
+
+/// Where a crane is after so many seconds.
+fn on_way(who: usize, t: f32) -> Vec3 {
+    let (middle, wide, long) = ROUNDS[who % ROUNDS.len()];
+    let a = t / long * TAU + own(who);
+    middle + wide * Vec3::new(a.cos(), (a * 2. + own(who)).sin(), a.sin())
+}
+
 /// Cranes glide in wide circles, and now and then they beat their wings.
 pub fn flutter(time: Res<Time>, mut cranes: Query<(&mut Transform, &Crane)>) {
     let t = time.elapsed_secs();
     for (mut place, crane) in &mut cranes {
-        let (middle, wide, long) = ROUNDS[crane.who % ROUNDS.len()];
-        let own = crane.who as f32 * 2.3;
-        let at = |t: f32| {
-            let a = t / long * TAU + own;
-            middle + wide * Vec3::new(a.cos(), (a * 2. + own).sin(), a.sin())
-        };
-        let (here, soon) = (at(t), at(t + 0.4));
+        let (.., long) = ROUNDS[crane.who % ROUNDS.len()];
+        let own = own(crane.who);
+        let (here, soon) = (on_way(crane.who, t), on_way(crane.who, t + 0.4));
         let way = (soon - here).normalize_or(Vec3::X);
         // the head of the model looks along +x
         let head = Quat::from_rotation_y((-way.z).atan2(way.x)) * Quat::from_rotation_z(way.y);
@@ -146,4 +154,33 @@ pub fn build(
         who: None,
         all: vec![Vec2::ZERO; file.float.len()],
     });
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    /// How far the tip of a wing is from the middle of a crane.
+    const WING: f32 = 0.40;
+
+    #[test]
+    fn cranes_fly_around_things_and_not_through_them() {
+        let assets = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("../../assets");
+        let things = crate::place::boxes(&assets.join("places/isles.glb")).unwrap();
+        for (who, (.., long)) in ROUNDS.iter().enumerate() {
+            for step in 0..600 {
+                let at = on_way(who, long.abs() * step as f32 / 600.);
+                for (name, (low, high)) in &things {
+                    if ["crane", "cloud", "sky", "trail"]
+                        .iter()
+                        .any(|p| name.starts_with(p))
+                    {
+                        continue;
+                    }
+                    let away = (*low - at).max(at - *high).max(Vec3::ZERO).length();
+                    assert!(away > WING, "crane {who} hits {name} at {at}: {away:.2}");
+                }
+            }
+        }
+    }
 }

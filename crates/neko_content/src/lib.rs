@@ -217,6 +217,12 @@ impl Content {
         (0..self.levels.len()).filter(move |l| self.levels[*l].world == chapter)
     }
 
+    /// Which one it is on its own island, counted from 1: this is the number the player sees.
+    pub fn number_of(&self, level: usize) -> usize {
+        let mates = self.levels_of(&self.levels[level].world);
+        mates.take_while(|l| *l <= level).count()
+    }
+
     /// What stands on the table of an island.
     pub fn things_of(&self, chapter: &str) -> &[Thing] {
         self.tables.get(chapter).map_or(&[], Vec::as_slice)

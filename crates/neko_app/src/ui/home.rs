@@ -66,7 +66,11 @@ pub fn open(
         "Играть"
     };
     let level = game.upcoming(&library);
-    let level = format!("{}. {}", level + 1, library.levels[level].name);
+    let level = format!(
+        "{}. {}",
+        library.number_of(level),
+        library.levels[level].name
+    );
     commands
         .spawn((
             Home,

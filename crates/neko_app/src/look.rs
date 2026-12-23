@@ -44,6 +44,9 @@ pub const BULB_GLOW: f32 = 2.7;
 // the cats of the room: from the lamp by night, from the window by day
 pub const ROOM_LAMP: (Vec3, Vec3) = (Vec3::new(0.88, 0.32, -0.12), Vec3::new(2.9, 1.95, 1.25));
 pub const ROOM_WINDOW: (Vec3, Vec3) = (Vec3::new(0.74, 0.60, 0.16), Vec3::new(2.5, 2.4, 2.2));
+/// By day more light comes from everywhere: so many times deeper is the colour of the room cats then, and so much of the window they get.
+pub const ROOM_DAY_DENSE: f32 = 2.4;
+pub const ROOM_DAY_LIGHT: f32 = 0.58;
 /// The small cats of the islands: the moon and the lanterns by night, the sun by day.
 pub const ISLES_MOON: (Vec3, Vec3) = (Vec3::new(-0.64, 0.64, 0.43), Vec3::new(1.25, 1.10, 1.30));
 pub const ISLES_SUN: (Vec3, Vec3) = (Vec3::new(-0.64, 0.64, 0.43), Vec3::new(1.9, 1.7, 1.4));

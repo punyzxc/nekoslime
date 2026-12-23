@@ -195,5 +195,7 @@ fn islands_come_in_the_order_of_the_world() {
     let content = Content::parse(WORLD, &cats, empty, &files).unwrap();
     let order: Vec<_> = content.levels.iter().map(|l| l.id.as_str()).collect();
     assert_eq!(order, ["b", "a"]);
+    // every island counts its own levels
+    assert_eq!([0, 1].map(|l| content.number_of(l)), [1, 1]);
     assert_eq!(content.levels[0].puzzle.board().free_cells(), 12);
 }

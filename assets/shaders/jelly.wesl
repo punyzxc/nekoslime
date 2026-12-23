@@ -110,7 +110,9 @@ fn vertex(v_in: Vertex) -> VertexOutput {
     var p = deform(id, src + hd);
     for (var i = 0; i < select(2, 4, melt > 0.02); i++) { let g = field_grad(id, p); p -= g.xyz * clamp(g.w, -0.08, 0.08) / max(dot(g.xyz, g.xyz), 0.15); }
     out.world_position = vec4(p, 1.0);
-    let vn = normalize(field_grad(id, p).xyz);
+    var vn = normalize(field_grad(id, p).xyz);
+    // where arms meet, a highlight would break into splinters: look at the body more broadly there
+    let bend = elbow(id, p); if bend > 0.01 { vn = normalize(mix(vn, soft_grad(id, p, 0.17), bend)); }
     out.world_normal = vn;
     let vv = normalize(vb::view.world_position.xyz - p);
     out.color = gather(id, p, normalize(vn + vv * max(0.06 - dot(vn, vv), 0.0)), vv); // back side: take the rim value
@@ -118,7 +120,9 @@ fn vertex(v_in: Vertex) -> VertexOutput {
     let h = pieces[id].rest[HEAD].xyz;
     // the face looks at the player whatever the body does, so it is measured from the head in upright directions
     let sp = spin_at(id, at); let u = at.xz - h.xz; out.uv = vec2(u.x * cos(sp) - u.y * sin(sp), u.x * sin(sp) + u.y * cos(sp));
-    out.uv_b = vec2(at.y, elbow(id, p));
+    // how much the far wall looks away from the lamp: it changes slowly, so it is asked here and not in every pixel
+    let ray = refract(-vv, normalize(vn + vv * max(0.06 - dot(vn, vv), 0.0)), 1.0 / 1.36);
+    out.uv_b = vec2(at.y, dot(normalize(field_grad(id, p + ray * max(out.color.a, 0.03)).xyz), -key_dir(id)));
 @if(VERTEX_OUTPUT_INSTANCE_INDEX)
     out.instance_index = v_in.instance_index;
     return out;
@@ -246,9 +250,9 @@ fn fragment(in: VertexOutput, @builtin(front_facing) front: bool) -> FragmentOut
     let wq = q * 5.2 + seed; // slime is never perfectly even: a slow swell bends every highlight
     let swell = vec3(n3(wq), n3(wq + 9.1), n3(wq + 17.7));
     var skin = normalize(in.world_normal);
-    // where the skin bends sharply, at an ear or where arms meet, a highlight would break into splinters: look at the body more broadly
-    let elbow = in.uv_b.y; let bend = smoothstep(0.045, 0.10, length(fwidth(in.world_normal)));
-    if max(elbow, bend) > 0.01 { skin = normalize(mix(skin, soft_grad(id, P, mix(0.075, 0.17, elbow)), max(elbow, bend))); }
+    // where the skin bends sharply, at an ear, the mesh is too coarse for a clean highlight
+    let bend = smoothstep(0.045, 0.10, length(fwidth(in.world_normal)));
+    if bend > 0.01 { skin = normalize(mix(skin, soft_grad(id, P, 0.075), bend)); }
     let N = normalize(skin + swell * 0.034);
     let V = normalize(vb::view.world_position.xyz - P);
     let NoV = clamp(dot(N, V), 0.0, 1.0);
@@ -266,7 +270,7 @@ fn fragment(in: VertexOutput, @builtin(front_facing) front: bool) -> FragmentOut
     let T = refract(-V, N, 1.0 / 1.36);
     // the vertex already walked this ray: polish its answer instead of starting over
     var t = max(in.color.a, 0.03);
-    for (var i = 0; i < 4; i++) { t = max(t - slime_sd(id, P + T * t) * 0.95, 0.02); }
+    for (var i = 0; i < 3; i++) { t = max(t - slime_sd(id, P + T * t) * 0.95, 0.02); }
     // light scattered inside is smooth, so it is gathered per vertex; only its fine wisps and the thin edges are per pixel
     let wisp = 0.86 + 0.26 * n3((q + T * t * 0.35) * vec3(4.2, 5.0, 4.2) + seed * 3.0);
     let fill = 1.0 - exp(-(t + 0.16) * 1.55); // thin parts scatter less but never go grey
@@ -287,8 +291,7 @@ fn fragment(in: VertexOutput, @builtin(front_facing) front: bool) -> FragmentOut
     body += bg / f32(LOOKS) * exp(-sigma * (t * 0.95 + 0.06)) * SEE;
 
     // 4. inner far wall catches the key light: the bright pocket opposite to the lamp
-    let NX = normalize(field_grad(id, ex).xyz);
-    let away = clamp(dot(NX, -key_dir(id)), 0.0, 1.0);
+    let away = clamp(in.uv_b.y, 0.0, 1.0);
     let pocket = pow(away, 3.0) * 0.55 + pow(away, 14.0) * 1.5; // wide glow plus a caustic crescent
     body += key_rgb(id) * pocket * exp(-(sigma * 0.7 + 0.5) * t) * albedo * POCKET;
 

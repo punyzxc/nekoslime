@@ -19,7 +19,7 @@ use crate::{
 use bevy::{
     input_focus::{FocusCause, InputFocus, tab_navigation::TabGroup},
     prelude::*,
-    ui::BoxShadow,
+    ui::{BoxShadow, InteractionDisabled},
 };
 use neko_content::Sign as Mark;
 
@@ -295,7 +295,8 @@ pub fn tell(
     let open = |l: usize| game.is_open(&library, l);
     let awake = atlas.awake(atlas.near, open);
     let level = atlas.level().filter(|_| awake);
-    // Enter always means the big button of the card
+    // Enter always means the big button of the card, and where there is none it means nothing
+    focus.clear();
     for (e, main, mut does, mut node) in &mut mains {
         let act = match (atlas.at, level) {
             (None, _) => main.flies.then_some(Act::Fly(atlas.near as u8)),
@@ -313,6 +314,9 @@ pub fn tell(
         if let Some(act) = act {
             does.0 = act;
             focus.set(e, FocusCause::Navigated);
+            commands.entity(e).remove::<InteractionDisabled>();
+        } else {
+            commands.entity(e).insert(InteractionDisabled);
         }
     }
     if same {
@@ -392,17 +396,21 @@ pub fn tell(
                     }
                 });
                 p.spawn(column(5.)).with_children(|p| {
+                    let head = format!("Уровень {number}");
+                    p.spawn(paint.text(&head, 20., Hue::Soft));
+                    p.spawn(paint.bold(&library.levels[level].name, 30., Hue::Word));
                     // tells what the cats on the cushions mean
                     let lives = folk
                         .who(level)
                         .map(|c| game.profile.name_of(&library.cats[c]));
-                    let head = match lives {
-                        Some(name) => format!("Уровень {number} · здесь живёт {name}"),
-                        None => format!("Уровень {number} · подушка ждёт котика"),
+                    let who = match lives {
+                        Some(name) => format!("живёт {name}"),
+                        None => "ждёт котика".to_owned(),
                     };
-                    p.spawn(paint.text(&head, 20., Hue::Soft));
-                    p.spawn(paint.bold(&library.levels[level].name, 30., Hue::Word));
-                    paint.paws(p, progress.stars, 21., TOMATO, Hue::Word);
+                    p.spawn(row(14.)).with_children(|p| {
+                        paint.paws(p, progress.stars, 21., TOMATO, Hue::Word);
+                        p.spawn(paint.text(&who, 18., Hue::Soft));
+                    });
                 });
             }
             (at, _) => {

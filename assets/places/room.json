@@ -6,7 +6,7 @@
   },
   "sway": { "vine": 0.035, "near": 0.022 },
   "foliage": ["near"],
-  "lit": ["table", "wall", "shelf_back", "curtain"],
+  "lit": ["table", "wall", "shelf_back", "curtain", "vine", "near"],
   "materials": {
     "wool": { "kind": "wool", "a": "E6D3B4", "glow": 0.7, "shine": 0.1, "day": "E2CDA6" },
     "plaid": { "kind": "plaid", "a": "F2E2C6", "b": "E4604A", "at": [1, 0.93, 0.84, 4.2], "glow": 0.7, "shine": 0.1 },

@@ -29,6 +29,7 @@ use bevy::{
     },
     window::{PrimaryWindow, WindowEvent},
 };
+use neko_slime::Dice;
 use std::{collections::VecDeque, time::Instant};
 
 /// Length of the last frames and of the game's own work in them, milliseconds.
@@ -294,6 +295,37 @@ fn meaning(code: KeyCode) -> Key {
     }
 }
 
+/// A player without any sense: random keys, clicks, pulls and turns of the wheel. The same seed always does the same.
+fn monkey(steps: &mut VecDeque<Step>, seed: u32, count: usize) -> Result<(), String> {
+    const KEYS: [&str; 19] = [
+        "Esc", "N", "Enter", "Left", "Right", "Up", "Down", "Tab", "R", "H", "Z", "1", "2", "3",
+        "4", "0", "F", "F2", "F3",
+    ];
+    let mut dice = Dice(seed.max(1).wrapping_mul(0x9E37_79B9) | 1);
+    for _ in 0..count {
+        // the way out of the game is in the upper right corner, and it is no use to click there
+        let mut spot = || {
+            Step::Go(Vec2::new(
+                0.03 + 0.85 * dice.roll(),
+                0.12 + 0.85 * dice.roll(),
+            ))
+        };
+        let (a, b) = (spot(), spot());
+        let press = |down| Step::Button(MouseButton::Left, down);
+        match dice.below(100) {
+            0..42 => {
+                let key = key(KEYS[dice.below(KEYS.len())])?;
+                steps.extend([Step::Key(key, true), Step::Key(key, false)]);
+            }
+            42..62 => steps.extend([a, press(true), Step::Wait(0.04), press(false)]),
+            62..78 => steps.extend([a, press(true), b, press(false)]),
+            78..86 => steps.push_back(Step::Wheel([-2., -1., 1., 2.][dice.below(4)])),
+            _ => steps.push_back(Step::Wait(0.05 + 0.6 * dice.roll())),
+        }
+    }
+    Ok(())
+}
+
 impl Robot {
     /// `wait:1; over:3.0; down; at:0.5,-0.5; key:R; up; shot:name; expect:placed=1; quit`
     pub fn parse(text: &str) -> Result<Self, String> {
@@ -358,6 +390,11 @@ impl Robot {
                 "visit" => steps.push_back(Step::Visit(
                     value.parse().map_err(|e| format!("{value}: {e}"))?,
                 )),
+                "monkey" => {
+                    let (seed, count) =
+                        value.split_once('.').ok_or(format!("{part}: seed.count"))?;
+                    monkey(&mut steps, number(seed)? as u32, number(count)? as usize)?;
+                }
                 "pace" => steps.push_back(Step::Pace(number(value)?)),
                 "quit" => steps.push_back(Step::Quit),
                 _ => return Err(format!("the robot does not know `{part}`")),

@@ -558,6 +558,13 @@ pub fn parts(path: &Path) -> Result<(Vec<Part>, Marks), String> {
     Ok((parts, marks))
 }
 
+/// How far every part of a model reaches.
+#[cfg(test)]
+pub fn boxes(path: &Path) -> Result<Boxes, String> {
+    let (parts, _) = parts(path)?;
+    Ok(parts.into_iter().map(|p| (p.name, p.reach)).collect())
+}
+
 /// Only the marked points of a model.
 #[cfg(test)]
 pub fn marks(path: &Path) -> Result<Marks, String> {

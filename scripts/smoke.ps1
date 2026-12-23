@@ -29,5 +29,7 @@ try {
         'key:H; wait:2; quit')
     if (-not (Test-Path (Join-Path $saves 'profile.json'))) { throw 'The game was not saved' }
     Invoke-Game 'second start' 'wait:1.5; expect:screen=Home; expect:name.lavender=Нотка; key:Enter; wait:2; expect:screen=Play; expect:flying=0; quit'
+    # somebody without any sense presses everything there is
+    Invoke-Game 'monkey' 'wait:1.5; monkey:7.90; wait:0.5; quit'
 }
 finally { Remove-Item $work -Recurse -Force }
