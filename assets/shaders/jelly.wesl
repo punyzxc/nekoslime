@@ -218,6 +218,11 @@ fn marking(q: vec3<f32>, id: u32) -> vec4<f32> {
     return vec4(1.0);
 }
 
+// A tiny cat of the islands has the same bright foot as a big one, only smaller.
+@if(LOAF)
+fn low_of(y: f32, id: u32) -> f32 { let tall = pieces[id].form.z; return select(y, y * 1.1 / tall, tall < 0.3); }
+@if(!LOAF)
+fn low_of(y: f32, id: u32) -> f32 { return y; }
 @fragment
 fn fragment(in: VertexOutput, @builtin(front_facing) front: bool) -> FragmentOutput {
     let id = mesh_functions::get_tag(in.instance_index);
@@ -269,7 +274,7 @@ fn fragment(in: VertexOutput, @builtin(front_facing) front: bool) -> FragmentOut
     let pocket = pow(away, 3.0) * 0.55 + pow(away, 14.0) * 1.5; // wide glow plus a caustic crescent
     body += key_rgb(id) * pocket * exp(-(sigma * 0.7 + 0.5) * t) * albedo * POCKET;
 
-    let rim = pow(1.0 - NoV, 2.6); let foot = smoothstep(0.34, 0.02, q.y);
+    let rim = pow(1.0 - NoV, 2.6); let foot = smoothstep(0.34, 0.02, low_of(q.y, id));
     body = max(mix(vec3(dot(body, vec3(0.2126, 0.7152, 0.0722))), body, 1.10), vec3(0.0)); // juicy, not milky
     body += mix(C, vec3(1.0, 0.88, 0.92), 0.10 + 0.42 * rim) * (CORE + EDGE * rim + FOOT * foot * (0.25 + 0.75 * rim)) + own_light(q, id, C, rim);
 

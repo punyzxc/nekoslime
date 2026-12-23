@@ -1,9 +1,9 @@
 {
   "schema": 1,
   "chapters": [
-    { "id": "home", "name": "Уютный дом" },
-    { "id": "forest", "name": "Тихий лес" },
-    { "id": "beacon", "name": "Звёздный маяк" },
-    { "id": "garden", "name": "Облачный сад" }
+    { "id": "home", "name": "Уютный дом", "sign": "house" },
+    { "id": "forest", "name": "Тихий лес", "sign": "pine" },
+    { "id": "beacon", "name": "Звёздный маяк", "sign": "beacon" },
+    { "id": "garden", "name": "Облачный сад", "sign": "flower" }
   ]
 }

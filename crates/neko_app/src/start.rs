@@ -22,6 +22,9 @@ pub struct Options {
     pub shots: Option<PathBuf>,
     /// Commands of the robot player, separated by `;`.
     pub play: Option<String>,
+    /// The robot works where nobody sees it and leaves the keyboard to whoever sits at the computer.
+    /// Only the speed is measured in front: a window behind others gets less of the card.
+    pub quiet: bool,
     /// Size of the window in pixels.
     pub size: Option<UVec2>,
     /// Skip the menu.
@@ -54,6 +57,7 @@ impl Options {
                 _ => return Err(format!("неизвестный параметр {a}")),
             }
         }
+        o.quiet = o.play.as_ref().is_some_and(|p| !p.contains("bench"));
         Ok(o)
     }
 }

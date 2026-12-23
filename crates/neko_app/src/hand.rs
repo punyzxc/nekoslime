@@ -1,6 +1,7 @@
 //! The mouse and the keys: taking a cat, carrying it, turning it, letting it go.
 use crate::{
     Panel, Screen,
+    atlas::Atlas,
     cats::Cats,
     game::{Act, Game, Library},
     probe::Robot,
@@ -386,11 +387,13 @@ pub fn cursor(
     hand: Res<Hand>,
     game: Res<Game>,
     screen: Res<State<Screen>>,
+    atlas: Res<Atlas>,
     hovered: Query<&bevy::picking::hover::Hovered, With<bevy::ui_widgets::Button>>,
 ) {
-    let icon = if game.held.is_some() {
+    let map = *screen.get() == Screen::Map;
+    let icon = if game.held.is_some() || map && atlas.turning() {
         SystemCursorIcon::Grabbing
-    } else if hovered.iter().any(|h| h.0) {
+    } else if hovered.iter().any(|h| h.0) || map && atlas.over.is_some() {
         SystemCursorIcon::Pointer
     } else if hand.hover.is_some() {
         if *screen.get() == Screen::Play {

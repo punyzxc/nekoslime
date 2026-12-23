@@ -1,7 +1,7 @@
 //! The cats on screen: their bodies, faces, bubbles, and the buffer the shaders read them from.
 use crate::{
-    collection::Gallery, game::Game, look, materials::*, props, room::Pals, settings::Prefs,
-    sky::Sky, sound::Sound, view::View,
+    collection::Gallery, folk::Folk, game::Game, look, materials::*, props, room::Pals,
+    settings::Prefs, sky::Sky, sound::Sound, view::View,
 };
 use bevy::{
     camera::visibility::NoFrustumCulling,
@@ -364,15 +364,16 @@ pub fn stop_baking(mut camera: Single<&mut Camera, With<LightCamera>>) {
     }
 }
 
-/// Bytes on their way to the buffers on the card: the cats of the table, the cats of the room, the hour, the portraits.
+/// Bytes on their way to the buffers on the card: the cats of the table, the cats of the room, the hour, the portraits, the cats of the islands.
 #[derive(Resource, Default)]
-struct Upload([(Option<AssetId<ShaderBuffer>>, Vec<u8>); 4]);
+struct Upload([(Option<AssetId<ShaderBuffer>>, Vec<u8>); 5]);
 
 fn extract(
     cats: Extract<Option<Res<Cats>>>,
     pals: Extract<Option<Res<Pals>>>,
     sky: Extract<Option<Res<Sky>>>,
     gallery: Extract<Option<Res<Gallery>>>,
+    folk: Extract<Option<Res<Folk>>>,
     mut upload: ResMut<Upload>,
 ) {
     let mut fill = |i: usize, buffer: &Handle<ShaderBuffer>, bytes: &[u8]| {
@@ -392,6 +393,9 @@ fn extract(
     }
     if let Some(gallery) = gallery.as_ref() {
         fill(3, &gallery.buffer, bytemuck::cast_slice(&gallery.pieces));
+    }
+    if let Some(folk) = folk.as_ref() {
+        fill(4, &folk.buffer, bytemuck::cast_slice(&folk.pieces));
     }
 }
 

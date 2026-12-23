@@ -2,14 +2,15 @@
 //!
 //! `assets/places/<name>.json` names the model next to it. A new place needs these two files and a [`crate::stage::Place`].
 use crate::{
-    isles::Raised,
+    isles::{Crane, Raised},
     materials::{Decor, DecorLook, DecorMaterial},
-    scene::{KeyLight, Leaf, Textures},
+    props,
+    scene::{Backdrop, KeyLight, Leaf, Textures},
     sky::{Shine, Sky, Sweep},
 };
 use bevy::{
     asset::RenderAssetUsages,
-    camera::visibility::RenderLayers,
+    camera::visibility::{NoFrustumCulling, RenderLayers},
     light::NotShadowCaster,
     mesh::{Indices, PrimitiveTopology},
     prelude::*,
@@ -40,9 +41,6 @@ pub struct PlaceFile {
     /// Things whose names start like this float up and down by so much, all parts of an island together.
     #[serde(default)]
     pub float: BTreeMap<String, f32>,
-    /// Points of the place that the game needs to know: where smoke rises, where a sign hangs.
-    #[serde(default)]
-    pub marks: BTreeMap<String, [f32; 3]>,
     /// Leaves in front of the lens, the player may switch them off.
     #[serde(default)]
     foliage: Vec<String>,
@@ -55,6 +53,9 @@ pub struct Shot {
     pub at: [f32; 3],
     /// Degrees down.
     pub pitch: f32,
+    /// Degrees to the left around what it looks at.
+    #[serde(default)]
+    pub yaw: f32,
     /// Vertical angle of view in degrees.
     pub lens: f32,
     pub distance: f32,
@@ -73,6 +74,7 @@ impl Shot {
         Self {
             at: std::array::from_fn(|i| go(self.at[i], to.at[i])),
             pitch: go(self.pitch, to.pitch),
+            yaw: go(self.yaw, to.yaw),
             lens: go(self.lens, to.lens),
             distance: go(self.distance, to.distance),
             aspect: go(self.aspect, to.aspect),
@@ -188,13 +190,22 @@ pub struct Sway {
 }
 
 /// Hangs in the air and slowly goes up and down.
-#[derive(Component)]
+#[derive(Component, Clone)]
 pub struct Float {
     base: Vec3,
     high: f32,
     phase: f32,
     /// Its number among the islands.
     island: usize,
+}
+
+impl Float {
+    /// Where it is at this moment.
+    pub fn now(&self, t: f32, raised: &Raised) -> Vec3 {
+        let p = self.phase;
+        let way = Vec3::new(0.35 * (t * 0.23 + p).sin(), (t * 0.46 + p).sin(), 0.);
+        self.base + way * self.high + Vec3::Y * raised.high(self.island)
+    }
 }
 
 impl PlaceFile {
@@ -219,7 +230,7 @@ impl PlaceFile {
     }
 
     /// Puts everything on the stage under `root`. `pieces`: the cats whose glow falls on things, `cats`: distance to them.
-    /// Returns the lowest and the highest corner of every part.
+    /// Returns the lowest and the highest corner of every part, and the points that the model marks.
     pub fn build(
         &self,
         commands: &mut Commands,
@@ -231,9 +242,9 @@ impl PlaceFile {
         cats: &dyn Fn(Vec3) -> f32,
         meshes: &mut Assets<Mesh>,
         materials: &mut Assets<DecorMaterial>,
-    ) -> Result<Boxes, String> {
+    ) -> Result<(Boxes, Marks), String> {
         let path = assets.join("places").join(&self.model);
-        let parts = parts(&path)?;
+        let (parts, marks) = parts(&path)?;
         let mut boxes = Boxes::new();
         for part in &parts {
             boxes.insert(part.name.clone(), part.reach);
@@ -264,42 +275,78 @@ impl PlaceFile {
             paints.insert(name.as_str(), materials.add(look.material(decor)));
         }
         let mut silhouettes = BTreeMap::new();
+        // what has the same paint and moves together is one task for the card and not twenty
+        let mut same: BTreeMap<_, (String, Vec<_>)> = BTreeMap::new();
         for (i, part) in parts.into_iter().enumerate() {
             let paint = paints
                 .get(part.material.as_str())
                 .ok_or_else(|| format!("{}: no colours for {}", path.display(), part.material))?;
-            let mut thing = commands.spawn((
-                Mesh3d(meshes.add(part.mesh)),
-                MeshMaterial3d(paint.clone()),
-                part.at,
-                ChildOf(root),
-            ));
             let kind = self.materials[&part.material].kind;
             let lit = matches!(
                 kind,
                 Kind::Window | Kind::Shade | Kind::Glow | Kind::Leaf | Kind::Cloud | Kind::Sky
             ) || self.lit.iter().any(|p| part.name.starts_with(p));
-            // nothing throws a shadow by itself, see `Silhouette`
-            thing.insert(NotShadowCaster);
+            let island = self.float(&part.name, Vec3::ZERO).island;
             if !lit {
                 silhouettes
-                    .entry(self.float(&part.name, Vec3::ZERO).island)
+                    .entry(island)
                     .or_insert_with(|| (Silhouette::default(), part.name.clone(), paint.clone()))
                     .0
                     .add(&part.points, &part.index);
             }
-            if let Some((_, s)) = self.sway.iter().find(|(p, _)| part.name.starts_with(*p)) {
+            debug!("{i}: {}", part.name);
+            let sway = self.sway.iter();
+            let sway = sway
+                .filter(|(p, _)| part.name.starts_with(*p))
+                .map(|(_, s)| *s)
+                .next();
+            let leaf = self.foliage.iter().any(|p| part.name.starts_with(p));
+            let crane = Crane::part(&part.name);
+            if sway.is_none() && !leaf && crane.is_none() && kind != Kind::Sky {
+                same.entry((part.material, island))
+                    .or_insert_with(|| (part.name, vec![]))
+                    .1
+                    .push((part.mesh, part.at));
+                continue;
+            }
+            let mut thing = commands.spawn((
+                Mesh3d(meshes.add(part.mesh)),
+                MeshMaterial3d(paint.clone()),
+                part.at,
+                // nothing throws a shadow by itself, see `Silhouette`
+                NotShadowCaster,
+                self.float(&part.name, part.at.translation),
+                ChildOf(root),
+            ));
+            if let Some(strength) = sway {
                 thing.insert(Sway {
-                    strength: *s,
+                    strength,
                     // all parts of one thing swing together
                     phase: part.at.translation.x * 3.1 + part.at.translation.z,
                 });
             }
-            thing.insert(self.float(&part.name, part.at.translation));
-            if self.foliage.iter().any(|p| part.name.starts_with(p)) {
+            if leaf {
                 thing.insert(Leaf);
             }
-            debug!("{i}: {}", part.name);
+            if let Some(crane) = crane {
+                thing.insert(crane);
+            }
+            if kind == Kind::Sky {
+                thing.insert((Backdrop, NoFrustumCulling));
+            }
+        }
+        for ((material, _), (name, things)) in same {
+            let Some(mesh) = props::merged(things) else {
+                continue;
+            };
+            commands.spawn((
+                Mesh3d(meshes.add(mesh)),
+                MeshMaterial3d(paints[material.as_str()].clone()),
+                Transform::default(),
+                NotShadowCaster,
+                self.float(&name, Vec3::ZERO),
+                ChildOf(root),
+            ));
         }
         for (shape, name, paint) in silhouettes.into_values() {
             commands.spawn((
@@ -314,7 +361,7 @@ impl PlaceFile {
         for light in &self.lights {
             light.spawn(commands, root);
         }
-        Ok(boxes)
+        Ok((boxes, marks))
     }
 }
 
@@ -442,22 +489,25 @@ struct Part {
 
 /// The lowest and the highest corner of every part, by name.
 pub type Boxes = BTreeMap<String, (Vec3, Vec3)>;
+/// Points of a model without a shape, by name: where a cat stands, where smoke rises.
+pub type Marks = BTreeMap<String, Vec3>;
 
 /// Soft cats may press into soft things this deep.
 const SINK: f32 = 0.035;
 
 /// Reads a model right away: the size of the files is small, and nobody has to wait for them later.
-fn parts(path: &Path) -> Result<Vec<Part>, String> {
+fn parts(path: &Path) -> Result<(Vec<Part>, Marks), String> {
     let bad = |e: &dyn std::fmt::Display| format!("{}: {e}", path.display());
     let bytes = std::fs::read(path).map_err(|e| bad(&e))?;
     let gltf::Gltf { document, blob } = gltf::Gltf::from_slice(&bytes).map_err(|e| bad(&e))?;
     let blob = blob.ok_or_else(|| bad(&"no data inside"))?;
-    let mut parts = vec![];
+    let (mut parts, mut marks) = (vec![], Marks::new());
     for node in document.nodes() {
+        let at = Transform::from_matrix(Mat4::from_cols_array_2d(&node.transform().matrix()));
         let Some(mesh) = node.mesh() else {
+            marks.insert(node.name().unwrap_or_default().to_owned(), at.translation);
             continue;
         };
-        let at = Transform::from_matrix(Mat4::from_cols_array_2d(&node.transform().matrix()));
         for p in mesh.primitives() {
             let read = p.reader(|_| Some(&blob));
             let (Some(points), Some(normals), Some(index)) = (
@@ -505,7 +555,13 @@ fn parts(path: &Path) -> Result<Vec<Part>, String> {
             });
         }
     }
-    Ok(parts)
+    Ok((parts, marks))
+}
+
+/// Only the marked points of a model.
+#[cfg(test)]
+pub fn marks(path: &Path) -> Result<Marks, String> {
+    parts(path).map(|(_, marks)| marks)
 }
 
 pub fn sway(time: Res<Time>, mut things: Query<(&mut Transform, &Sway)>) {
@@ -527,9 +583,6 @@ pub fn float(time: Res<Time>, raised: Res<Raised>, mut things: Query<(&mut Trans
         if float.high == 0. {
             continue;
         }
-        let p = float.phase;
-        let way = Vec3::new(0.35 * (t * 0.23 + p).sin(), (t * 0.46 + p).sin(), 0.);
-        let up = Vec3::Y * raised.high(float.island);
-        place.translation = float.base + way * float.high + up;
+        place.translation = float.now(t, &raised);
     }
 }

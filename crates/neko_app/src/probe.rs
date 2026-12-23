@@ -1,6 +1,7 @@
 //! Measuring and testing: the speed overlay (F3) and a robot that plays with real mouse and key events.
 use crate::{
     Screen,
+    atlas::Atlas,
     cats::{Cats, LightCamera},
     collection::{Collection, Gallery},
     game::{Game, Library},
@@ -16,7 +17,8 @@ use bevy::{
     input::{
         ButtonState,
         keyboard::{Key, KeyboardInput},
-        mouse::MouseButtonInput,
+        mouse::{MouseButtonInput, MouseScrollUnit, MouseWheel},
+        touch::TouchPhase,
     },
     prelude::*,
     render::{
@@ -211,6 +213,13 @@ enum Step {
     Letter(char),
     /// Pointer over the button with this name.
     Find(String),
+    /// Pointer over a stone of the map, or over an island.
+    Stone(usize),
+    Isle(usize),
+    /// Pointer to a place in the window, in parts of its size.
+    Go(Vec2),
+    /// So many clicks of the wheel, away from the player.
+    Wheel(f32),
     Shot(String),
     Bench(f32),
     Expect(String, String),
@@ -258,6 +267,11 @@ fn key(name: &str) -> Result<KeyCode, String> {
         "F3" => KeyCode::F3,
         "F11" => KeyCode::F11,
         "Ctrl" => KeyCode::ControlLeft,
+        "0" => KeyCode::Digit0,
+        "1" => KeyCode::Digit1,
+        "2" => KeyCode::Digit2,
+        "3" => KeyCode::Digit3,
+        "4" => KeyCode::Digit4,
         _ => return Err(format!("the robot does not know the key {name}")),
     })
 }
@@ -321,6 +335,13 @@ impl Robot {
                     steps.push_back(Step::Button(MouseButton::Left, false));
                 }
                 "point" => steps.push_back(Step::Find(value.to_owned())),
+                "stone" => steps.push_back(Step::Stone(number(value)? as usize)),
+                "isle" => steps.push_back(Step::Isle(number(value)? as usize)),
+                "go" => {
+                    let (x, y) = value.split_once(',').ok_or(format!("{part}: x,y"))?;
+                    steps.push_back(Step::Go(Vec2::new(number(x)?, number(y)?)));
+                }
+                "wheel" => steps.push_back(Step::Wheel(number(value)?)),
                 "shot" => steps.push_back(Step::Shot(value.to_owned())),
                 "expect" => {
                     let (what, want) = value.split_once('=').ok_or(format!("{part}: a=b"))?;
@@ -362,6 +383,17 @@ fn note(file: &std::path::Path, line: &str) {
     }
 }
 
+/// One turn of the wheel as the window would tell it.
+fn wheel_turn(y: f32, window: Entity) -> MouseWheel {
+    MouseWheel {
+        unit: MouseScrollUnit::Line,
+        x: 0.,
+        y,
+        window,
+        phase: TouchPhase::Moved,
+    }
+}
+
 fn robot(
     mut commands: Commands,
     (time, mut game_time): (Res<Time<Real>>, ResMut<Time<Virtual>>),
@@ -371,7 +403,8 @@ fn robot(
     mut window: Single<(Entity, &mut Window), With<PrimaryWindow>>,
     camera: Single<(&Camera, &GlobalTransform), With<MainCamera>>,
     named: Query<(&Name, &UiGlobalTransform, &InheritedVisibility)>,
-    (game, cats, library, collection, mut gallery, mut visitor): (
+    (atlas, game, cats, library, collection, mut gallery, mut visitor): (
+        Res<Atlas>,
         Res<Game>,
         Res<Cats>,
         Res<Library>,
@@ -383,11 +416,12 @@ fn robot(
     card: Card,
     adapter: Res<RenderAdapterInfo>,
     shots: Query<(), With<Screenshot>>,
-    (mut all, mut moves, mut clicks, mut keys): (
+    (mut all, mut moves, mut clicks, mut keys, mut wheels): (
         ResMut<Messages<WindowEvent>>,
         ResMut<Messages<CursorMoved>>,
         ResMut<Messages<MouseButtonInput>>,
         ResMut<Messages<KeyboardInput>>,
+        ResMut<Messages<MouseWheel>>,
     ),
     store: Res<Store>,
     mut exit: MessageWriter<AppExit>,
@@ -397,6 +431,7 @@ fn robot(
     moves.clear();
     clicks.clear();
     keys.clear();
+    wheels.clear();
     if *screen.get() == Screen::Loading {
         return;
     }
@@ -428,12 +463,32 @@ fn robot(
                     .iter()
                     .find(|(n, _, v)| n.as_str() == label && v.get())
                     .map(|(_, place, _)| place.translation / window.scale_factor());
-                if found.is_none() && robot.age > 2. {
+                let lost = found.is_none() && robot.age > 2.;
+                if lost {
                     error!("robot: there is no button `{label}`");
                     robot.failed = true;
                 }
                 goal = found;
-                (found.is_some() && robot.age >= GLIDE) || robot.failed
+                (found.is_some() && robot.age >= GLIDE) || lost
+            }
+            Step::Stone(stop) => {
+                let stops = atlas.isle().map(|i| &i.stops);
+                goal = stops.and_then(|s| on_screen(*s.get(*stop)?));
+                robot.age >= GLIDE
+            }
+            Step::Isle(isle) => {
+                let isle = atlas.isles.get(*isle);
+                goal = isle.and_then(|i| on_screen((i.low + i.high) / 2.));
+                robot.age >= GLIDE
+            }
+            Step::Go(at) => {
+                goal = Some(*at * whole);
+                robot.age >= GLIDE
+            }
+            Step::Wheel(y) => {
+                all.write(WindowEvent::MouseWheel(wheel_turn(*y, *entity)));
+                wheels.write(wheel_turn(*y, *entity));
+                true
             }
             Step::Button(button, down) => {
                 let press = MouseButtonInput {
@@ -544,6 +599,8 @@ fn robot(
                     "screen" => format!("{:?}", screen.get()),
                     "chosen" => library.cats[collection.chosen].id.clone(),
                     "favourite" => library.cats[game.profile.pair(&library).0].id.clone(),
+                    "isle" => atlas.isle().map_or("none".into(), |i| i.id.clone()),
+                    "stop" => (atlas.stop + 1).to_string(),
                     "day" => crate::sky::is_day(card.prefs.time).to_string(),
                     "known" => (0..library.cats.len())
                         .filter(|c| game.profile.knows(&library, *c))

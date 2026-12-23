@@ -44,6 +44,13 @@ pub struct Rays;
 /// Leaves close to the lens; the player may switch them off.
 #[derive(Component)]
 pub struct Leaf;
+/// The sky: a sheet behind everything, wherever the player looks. Its shader paints by directions.
+#[derive(Component)]
+pub struct Backdrop;
+
+/// How far away the sky is.
+const SKY_FAR: f32 = 75.;
+
 /// Dust in the air, this much nearer than what the camera looks at.
 #[derive(Component)]
 pub struct Dust(pub f32);
@@ -761,15 +768,18 @@ pub fn breathe(
     time: Res<Time>,
     view: Res<View>,
     camera: Single<(&Transform, &Projection), With<MainCamera>>,
-    mut dust: Query<(&mut Transform, &Dust), (Without<MainCamera>, Without<Foliage>)>,
+    mut dust: Query<
+        (&mut Transform, AnyOf<(&Dust, &Backdrop)>),
+        (Without<MainCamera>, Without<Foliage>),
+    >,
     mut leaves: Query<(&mut Transform, &Foliage), Without<MainCamera>>,
 ) {
     let (eye, projection) = *camera;
     let Projection::Perspective(p) = projection else {
         return;
     };
-    for (mut layer, dust) in &mut dust {
-        let away = (view.distance - dust.0).max(0.5);
+    for (mut layer, (dust, _)) in &mut dust {
+        let away = dust.map_or(SKY_FAR, |dust| (view.distance - dust.0).max(0.5));
         let height = 2. * away * (p.fov / 2.).tan();
         *layer = Transform {
             translation: eye.translation + eye.forward() * away,

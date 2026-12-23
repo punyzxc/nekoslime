@@ -57,10 +57,11 @@ pub fn plugin(app: &mut App) {
                     .run_if(in_state(Panel::Settings)),
                 widgets::arrows,
                 widgets::walk
-                    .run_if(in_state(Screen::Map).or_else(in_state(Screen::Cats)))
+                    .run_if(in_state(Screen::Cats))
                     .run_if(widgets::not_typing),
-                (map::point_out, crate::isles::raise, map::describe)
+                (map::show, map::tell, map::pin, map::name_isles)
                     .chain()
+                    .after(crate::view::move_camera)
                     .run_if(in_state(Screen::Map)),
                 tags::introduce.run_if(resource_exists::<crate::view::Shots>),
                 (

@@ -136,7 +136,7 @@ pub fn win(
                 }
                 wide(p, &paint, ("Дальше", "Enter"), TOMATO, Act::Play, 0.15).insert(First);
                 wide(p, &paint, ("Ещё раз", ""), Hue::Deep, Act::Restart, 0.20);
-                wide(p, &paint, ("В меню", ""), Hue::Deep, Act::Home, 0.25);
+                wide(p, &paint, ("Острова", ""), Hue::Deep, Act::Map, 0.25);
             });
         });
 }

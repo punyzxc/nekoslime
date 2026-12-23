@@ -1,6 +1,7 @@
 //! The puzzle being played: what the player asks for becomes a command, and the cats go where the rules say.
 use crate::{
     Panel, Screen,
+    atlas::Atlas,
     cats::{CLOTH, Cats},
     settings::Prefs,
     sound::Sound,
@@ -36,6 +37,14 @@ pub enum Act {
     Home,
     /// Goes to the islands.
     Map,
+    /// On the map: flies to an island.
+    Fly(u8),
+    /// On the map: up to where all islands are seen.
+    World,
+    /// On the map: chooses a stone of the way.
+    Stop(u8),
+    /// On the map: the next stone or island, or the one before.
+    Step(i8),
     /// Goes to the collection of cats.
     Cats,
     /// The chosen cat gets a name.
@@ -440,6 +449,8 @@ pub fn navigate(
     screen: Res<State<Screen>>,
     panel: Res<State<Panel>>,
     mut travel: ResMut<Travel>,
+    mut atlas: ResMut<Atlas>,
+    mut sounds: MessageWriter<Sound>,
     mut next_panel: ResMut<NextState<Panel>>,
     mut exit: MessageWriter<AppExit>,
 ) {
@@ -465,6 +476,10 @@ pub fn navigate(
                 // while a cat is in the hand, the same key only lets it go
                 Panel::None if playing && game.held.is_none() => next_panel.set(Panel::Pause),
                 Panel::Settings if playing => next_panel.set(Panel::Pause),
+                // from an island first up to the whole world
+                Panel::None if *screen.get() == Screen::Map && atlas.leave() => {
+                    sounds.write(Sound::Lift);
+                }
                 Panel::None if matches!(screen.get(), Screen::Map | Screen::Cats) => {
                     travel.go(Screen::Home);
                 }

@@ -1,5 +1,8 @@
 //! One camera for every place: over the table it is slanted or straight from above, in the room it sits before the cushion.
-use crate::{Screen, hand::Mouse, place::Shot, scene::MainCamera, settings::Prefs, stage::Place};
+use crate::{
+    Screen, atlas::Atlas, hand::Mouse, place::Shot, scene::MainCamera, settings::Prefs,
+    stage::Place,
+};
 use bevy::{post_process::dof::DepthOfField, prelude::*, window::PrimaryWindow};
 
 #[derive(Resource, Default)]
@@ -37,6 +40,7 @@ fn table(u: f32) -> Shot {
     Shot {
         at: [0., 0., 0.20 - 0.10 * u],
         pitch: mix(52., 90., u),
+        yaw: 0.,
         lens: lens.to_degrees(),
         distance: 3.28 / (lens / 2.).tan(),
         aspect: 1.62,
@@ -51,7 +55,6 @@ pub struct Shots {
     pub room: Shot,
     /// The collection of cats, in the same room.
     pub cats: Shot,
-    pub isles: Shot,
 }
 
 pub fn move_camera(
@@ -59,7 +62,7 @@ pub fn move_camera(
     prefs: Res<Prefs>,
     screen: Res<State<Screen>>,
     mouse: Res<Mouse>,
-    shots: Res<Shots>,
+    (shots, atlas): (Res<Shots>, Res<Atlas>),
     window: Single<&Window, With<PrimaryWindow>>,
     mut view: ResMut<View>,
     camera: Single<
@@ -85,7 +88,7 @@ pub fn move_camera(
     let shot = match here {
         Place::Table => table(view.top()),
         Place::Room => shots.room.mix(&shots.cats, smooth(view.close)),
-        Place::Isles => shots.isles,
+        Place::Isles => atlas.shot(),
     };
     let look = mouse
         .0
@@ -100,11 +103,15 @@ pub fn move_camera(
     let size = camera.logical_viewport_size().unwrap_or(Vec2::new(16., 9.));
     let aspect = size.x / size.y.max(1.);
     let (at, lens) = (Vec3::from(shot.at), shot.lens.to_radians());
-    let yaw = view.glance.x * 0.030;
+    let yaw = shot.yaw.to_radians() + view.glance.x * 0.030;
     let pitch = shot.pitch.to_radians() + view.glance.y * 0.018;
-    let up = Vec3::new(0., pitch.cos(), -pitch.sin());
-    let back = Quat::from_rotation_y(yaw) * Vec3::new(0., pitch.sin(), pitch.cos());
+    let round = Quat::from_rotation_y(yaw);
+    let up = round * Vec3::new(0., pitch.cos(), -pitch.sin());
+    let back = round * Vec3::new(0., pitch.sin(), pitch.cos());
     *place = Transform::from_translation(at + back * shot.distance).looking_at(at, up);
+    if here == Place::Isles {
+        place.rotate_local_z(atlas.bank());
+    }
     if let Projection::Perspective(p) = &mut *projection {
         // a narrow window must still show everything at both sides
         p.fov = 2. * ((lens / 2.).tan() * (shot.aspect / aspect).max(1.)).atan();

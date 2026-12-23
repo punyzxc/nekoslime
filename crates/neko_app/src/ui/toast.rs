@@ -39,7 +39,7 @@ pub fn show(
             Pill(long),
             Node {
                 position_type: PositionType::Absolute,
-                bottom: px(112),
+                bottom: px(148),
                 width: percent(100),
                 justify_content: JustifyContent::Center,
                 ..default()

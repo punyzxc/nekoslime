@@ -150,11 +150,25 @@ impl LevelDef {
     }
 }
 
+/// Signs an island can have.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, serde::Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum Sign {
+    #[default]
+    Island,
+    House,
+    Pine,
+    Beacon,
+    Flower,
+}
+
 /// An island of the map. One without levels is still asleep.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct Chapter {
     pub id: String,
     pub name: String,
+    /// Its sign in the interface.
+    pub sign: Sign,
 }
 
 #[derive(Clone, Debug, PartialEq)]

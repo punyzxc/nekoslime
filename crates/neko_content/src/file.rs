@@ -1,5 +1,5 @@
 //! The JSON files exactly as they are written, and their way into checked types.
-use crate::{CatDef, Chapter, Face, Guest, LevelDef, MAX_CATS, Thing, board};
+use crate::{CatDef, Chapter, Face, Guest, LevelDef, MAX_CATS, Sign, Thing, board};
 use neko_core::{Cell, Puzzle, Shape, Turn};
 use serde::Deserialize;
 
@@ -79,6 +79,8 @@ struct WorldFile {
 struct ChapterFile {
     id: String,
     name: String,
+    #[serde(default)]
+    sign: Sign,
 }
 
 pub fn world(text: &str) -> Result<Vec<Chapter>, String> {
@@ -93,6 +95,7 @@ pub fn world(text: &str) -> Result<Vec<Chapter>, String> {
         out.push(Chapter {
             id: c.id,
             name: c.name,
+            sign: c.sign,
         });
     }
     Ok(out)

@@ -37,6 +37,12 @@ pub enum Icon {
     Sun,
     Moon,
     HollowHeart,
+    Right,
+    House,
+    Pine,
+    Beacon,
+    Flower,
+    World,
 }
 
 impl Icon {

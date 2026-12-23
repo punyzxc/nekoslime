@@ -44,6 +44,11 @@ pub const BULB_GLOW: f32 = 2.7;
 // the cats of the room: from the lamp by night, from the window by day
 pub const ROOM_LAMP: (Vec3, Vec3) = (Vec3::new(0.88, 0.32, -0.12), Vec3::new(2.9, 1.95, 1.25));
 pub const ROOM_WINDOW: (Vec3, Vec3) = (Vec3::new(0.74, 0.60, 0.16), Vec3::new(2.5, 2.4, 2.2));
+/// The small cats of the islands: the moon and the lanterns by night, the sun by day.
+pub const ISLES_MOON: (Vec3, Vec3) = (Vec3::new(-0.64, 0.64, 0.43), Vec3::new(1.25, 1.10, 1.30));
+pub const ISLES_SUN: (Vec3, Vec3) = (Vec3::new(-0.64, 0.64, 0.43), Vec3::new(1.9, 1.7, 1.4));
+/// How deep their colour is by night and by day.
+pub const ISLES_DENSE: (f32, f32) = (1.5, 5.5);
 /// A sticker is lit from the upper left, like everything that lies on paper.
 pub const STICKER: (Vec3, Vec3) = (
     Vec3::new(-0.515, 0.707, -0.4845),

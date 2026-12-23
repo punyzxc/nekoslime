@@ -62,10 +62,16 @@ pub struct Travel {
     /// 0 = open, 1 = dark.
     dark: f32,
     wait: u8,
+    /// Where the player was before.
+    pub from: Option<Screen>,
+    /// Seconds since somebody wished to go.
+    age: f32,
 }
 
 const DOWN: f32 = 0.26;
 const UP: f32 = 0.55;
+/// On the map the camera first dives to the stone of the level.
+const DIVE: f32 = 0.42;
 
 impl Travel {
     pub fn go(&mut self, to: Screen) {
@@ -81,6 +87,11 @@ impl Travel {
     pub fn arrive(&mut self) {
         // long enough for the reflections to be ready as well
         (self.dark, self.wait) = (1., 18);
+    }
+
+    /// A level is about to open.
+    pub fn to_level(&self) -> bool {
+        self.level.is_some()
     }
 
     /// Nobody touches anything while the scene changes.
@@ -105,6 +116,7 @@ pub fn travel(
 ) {
     let dt = time.delta_secs().min(0.05);
     if travel.to.is_none() {
+        travel.age = 0.;
         if travel.wait > 0 {
             travel.wait -= 1;
         } else if travel.dark > 0. {
@@ -125,6 +137,10 @@ pub fn travel(
         next.set(to);
         return;
     }
+    travel.age += dt;
+    if travel.to_level() && *screen.get() == Screen::Map && travel.age < DIVE {
+        return;
+    }
     travel.dark = (travel.dark + dt / DOWN).min(1.);
     if travel.dark >= 1.
         && let Some(to) = travel.to.take()
@@ -138,6 +154,7 @@ pub fn travel(
                 &mut meshes,
             );
         }
+        travel.from = Some(*screen.get());
         next.set(to);
         // two frames for the new place to appear behind the curtain
         travel.wait = 2;

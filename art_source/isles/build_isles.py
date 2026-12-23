@@ -1,8 +1,9 @@
 """The map of the little world: islands that float over clouds. The first one has a house with ears, the others still sleep in the mist.
 
-blender --background --factory-startup --python build_isles.py -- <isles.glb> [preview.png]
+blender --background --factory-startup --python build_isles.py -- <isles.glb> [<start of preview names> home world ...]
 
-A new island is one call of `island` with things on it; every part is named `<island>_<thing>`, so the whole island floats together.
+A new island is one `Island` with things on it; every part is named `<island>_<thing>`, so the whole island floats together.
+An island with levels calls `way`: it lays a stone and a seat for every level and leaves points `<island>_stop_NN` and `<island>_seat_NN` for the game.
 """
 import math
 import random
@@ -303,14 +304,14 @@ def flowers(isle, count, mats, avoid):
     bunch(f"{isle.name}_flowers", Vector(g(*isle.at)), parts, False)
 
 
-def pine(isle, i, x, z, tall, mat, trunk):
+def pine(isle, i, x, z, tall, mat, trunk, slim=0.74):
     at = isle.on(x, z, -0.03)
     line = [(0.0, 0.10)]
     for k in range(4):
         low, wide = 0.12 + 0.21 * k, 0.30 - 0.062 * k
         line += [(wide, low + 0.02), (wide * 0.94, low + 0.06), (wide * 0.42, low + 0.23)]
     line += [(0.0, 1.0)]
-    placed(lathe(f"{isle.name}_pine{i}", [(r * tall, h * tall) for r, h in line], mat, 18), Matrix.Translation(g(*at)))
+    placed(lathe(f"{isle.name}_pine{i}", [(r * tall * slim, h * tall) for r, h in line], mat, 22), Matrix.Translation(g(*at)))
     placed(lathe(f"{isle.name}_pine{i}_trunk", [(0.05 * tall, 0), (0.045 * tall, 0.14 * tall), (0, 0.15 * tall)], trunk, 10), Matrix.Translation(g(*at)))
 
 
@@ -320,54 +321,193 @@ def mushroom(isle, i, x, z, tall, foot, cap):
     placed(lathe(f"{isle.name}_mush{i}_cap", [(0.0, 0.66 * tall), (0.40 * tall, 0.60 * tall), (0.46 * tall, 0.66 * tall), (0.38 * tall, 0.88 * tall), (0.18 * tall, 1.02 * tall), (0, 1.06 * tall)], cap, 22), m)
 
 
+# ---------------------------------------------------------------- the way of the levels
+def mark(name, at):
+    """A point without a shape: the game finds it in the model by its name."""
+    o = bpy.data.objects.new(name, None)
+    o.location = g(*at)
+    scene.collection.objects.link(o)
+
+
+def along(points, count):
+    """Evenly spaced points of a soft bend through all `points` of (x, z)."""
+    p = [Vector(q) for q in points]
+    p = [2 * p[0] - p[1], *p, 2 * p[-1] - p[-2]]
+    line = []
+    for a, b, c, d in zip(p, p[1:], p[2:], p[3:]):
+        for k in range(24):
+            t = k / 24
+            line.append(0.5 * (2 * b + (c - a) * t + (2 * a - 5 * b + 4 * c - d) * t * t + (3 * b - a - 3 * c + d) * t**3))
+    line.append(p[-2])
+    far = [0.0]
+    for a, b in zip(line, line[1:]):
+        far.append(far[-1] + (b - a).length)
+    out, k = [], 0
+    for i in range(count):
+        d = far[-1] * i / (count - 1)
+        while k < len(far) - 2 and far[k + 1] < d:
+            k += 1
+        out.append(line[k].lerp(line[k + 1], (d - far[k]) / max(far[k + 1] - far[k], 1e-6)))
+    return out
+
+
+SEAT = 0.40  # how far behind its stone a seat stands
+
+
+def way(isle, points, count, stone, wood, pads, aside=None):
+    """A stone to stand on for every level, small stones between them, and behind every stone a stump with a cushion where a cat will live.
+    `aside`: where a seat stands from its stone, if not behind it. Returns the places that must stay free: (x, z, radius)."""
+    rng = random.Random(21)
+    between = 6
+    line = along(points, (count - 1) * between + 1)
+    stones, stumps, soft, taken = [], [], {}, []
+    for i, p in enumerate(line):
+        big = i % between == 0
+        if i % between in (1, between - 1):
+            continue  # it would melt into the big one
+        r = 0.185 if big else rng.uniform(0.050, 0.070)
+        x, z = (p.x, p.y) if big else (p.x + rng.uniform(-0.03, 0.03), p.y + rng.uniform(-0.03, 0.03))
+        flat = 0.040 if big else 0.024
+        o = fuse("stone", [ball((0, 0, 0), (r, flat, r * (0.90 if big else rng.uniform(0.75, 0.95))), 0 if big else rng.uniform(0, 3))], r * 0.15, stone, (0, 1), 1, 420 if big else 130)
+        at = isle.on(x, z, 0.006)
+        stones.append(placed(o, Matrix.Translation(g(*at))))
+        taken.append((x, z, r + 0.07))
+        if not big:
+            continue
+        n = i // between
+        mark(f"{isle.name}_stop_{n:02}", (at[0], at[1] + flat - 0.004, at[2]))
+        dx, dz = (aside or {}).get(n, (0, -SEAT))
+        sx, sz = x + dx, z + dz
+        foot = isle.on(sx, sz, -0.02)
+        m = Matrix.Translation(g(*foot))
+        tall = 0.15
+        stumps.append(placed(lathe("stump", [(0.175, 0.0), (0.150, 0.03), (0.138, 0.08), (0.142, tall - 0.012), (0.132, tall), (0.0, tall)], wood, 18), m))
+        pad = pads[n % len(pads)]
+        soft.setdefault(pad, []).append(placed(fuse("pad", [ball((0, tall + 0.026, 0), (0.172, 0.030, 0.158))], 0.013, pad, (0.004, 9), 3, 520), m))
+        mark(f"{isle.name}_seat_{n:02}", (foot[0], foot[1] + tall + 0.046, foot[2]))
+        taken.append((sx, sz, 0.23))
+    join(f"{isle.name}_path", stones)
+    join(f"{isle.name}_seats_wood", stumps)
+    for k, (_, parts) in enumerate(soft.items()):
+        join(f"{isle.name}_seats_pad{k}", parts)
+    return taken
+
+
 # ---------------------------------------------------------------- the first island: the cosy home
-home = Island("home", (0.95, 0.0, 0.0), 1.62, 1.75, 2, ("rock", "moss"), 15000, [(-0.30, -0.42, 0.92, 0.10)], 0.055)
-house(home, -0.30, -0.42, 0.26)
-blossom_tree(home, 1.12, -0.52, 0.98, 0.52, ("bloom", "petal_a", "petal_b", "petal_c"), 2300)
-door = Vector((-0.30, -0.42)) + Vector((math.sin(0.26), math.cos(0.26))) * 0.66
-path(home, [(door.x + 0.03, door.y + 0.10), (-0.05, 0.60), (0.40, 0.75), (0.42, 1.55)], 0.30, "stone")
-lantern(home, 0, 0.06, 0.98)
-lantern(home, 1, 0.78, 0.84)
-fence(home, "a", 96, 172, 0.88, "wood")
-fence(home, "b", 62, 8, 0.88, "wood")
-bush(home, 0, -1.02, 0.42, 0.21, "bush", ears=True)
-bush(home, 1, 1.20, 0.12, 0.15, "bush")
-bush(home, 2, 0.62, -1.12, 0.17, "bush")
-bush(home, 3, -1.22, -0.16, 0.14, "bush")
-flowers(home, 60, ("bud_a", "bud_b", "bud_c"), [(-0.30, -0.42, 0.86), (-0.05, 0.50, 0.26), (0.22, 0.72, 0.26), (0.42, 1.05, 0.28), (0.42, 1.40, 0.24), (1.12, -0.52, 0.16), (-1.02, 0.42, 0.24), (1.2, 0.12, 0.24), (0.06, 0.98, 0.08), (0.78, 0.84, 0.08), (0.62, -1.12, 0.26), (-1.22, -0.16, 0.24)])
+home = Island("home", (0.0, 0.0, 0.0), 2.36, 2.25, 2, ("rock", "moss"), 17000, [(-0.66, -1.30, 0.92, 0.10)], 0.055)
+house(home, -0.66, -1.30, 0.20)
+blossom_tree(home, 1.36, -1.02, 1.06, 0.60, ("bloom", "petal_a", "petal_b", "petal_c"), 2600)
+free = way(home, [(-1.02, 1.72), (0.0, 1.62), (1.02, 1.62), (1.72, 1.00), (0.95, 0.72), (0.0, 0.80), (-1.0, 0.76), (-1.76, 0.48), (-1.32, 0.05), (-0.50, -0.14)], 12, "stone", "wood", ("pad_a", "pad_b", "pad_c"), {11: (0.46, -0.08)})
+lantern(home, 0, -0.02, 1.20)
+lantern(home, 1, 1.42, 0.44)
+lantern(home, 2, -1.62, -0.22)
+fence(home, "a", 156, 214, 0.89, "wood")
+fence(home, "b", 14, -62, 0.89, "wood")
+bush(home, 0, 0.52, -0.62, 0.24, "bush", ears=True)
+bush(home, 1, 1.86, -0.30, 0.17, "bush")
+bush(home, 2, 0.52, -1.72, 0.20, "bush")
+bush(home, 3, -1.62, -0.66, 0.15, "bush")
+bush(home, 4, -1.62, 1.18, 0.14, "bush")
+flowers(home, 110, ("bud_a", "bud_b", "bud_c"), [*free, (-0.66, -1.30, 0.90), (1.36, -1.02, 0.18), (-0.02, 1.20, 0.09), (1.42, 0.44, 0.09), (-1.62, -0.22, 0.09), (0.52, -0.62, 0.30), (1.86, -0.30, 0.28), (0.52, -1.72, 0.32), (-1.62, -0.66, 0.25), (-1.62, 1.18, 0.24)])
+smoke = home.on(-0.66, -1.30)
+mark("home_smoke", (-0.66 - 0.30 * math.cos(0.20) - 0.17 * math.sin(0.20), smoke[1] + 1.52, -1.30 + 0.30 * math.sin(0.20) - 0.17 * math.cos(0.20)))
 
-# ---------------------------------------------------------------- islands that wait for their stories
-forest = Island("forest", (4.05, 0.95, -3.8), 1.05, 1.05, 5, ("mist_rock", "mist_moss"), 3600)
-for i, (x, z, tall) in enumerate([(-0.60, -0.18, 0.95), (0.02, -0.50, 1.30), (0.68, -0.22, 0.90), (0.02, 0.20, 0.62), (0.46, 0.44, 0.50)]):
-    pine(forest, i, x, z, tall, "mist_tree", "mist_wood")
-mushroom(forest, 0, -0.55, 0.42, 0.34, "mist_pale", "mist_warm")
-mushroom(forest, 1, -0.22, 0.62, 0.22, "mist_pale", "mist_warm")
+# ---------------------------------------------------------------- islands that still sleep: whole places, only their colours are of mist
+def spotted(isle, i, x, z, tall, foot, cap, dots):
+    """A big mushroom with pale spots."""
+    mushroom(isle, i, x, z, tall, foot, cap)
+    m = Matrix.Translation(g(*isle.on(x, z, -0.02)))
+    parts = []
+    for k in range(7):
+        a, up = k * 2.4 + i, 0.30 + 0.60 * ((k * 0.37) % 1)
+        r, h = 0.45 * math.cos(up) * tall, (0.66 + 0.40 * math.sin(up)) * tall
+        parts.append(ball((r * math.cos(a), h, r * math.sin(a)), (0.055 * tall, 0.030 * tall, 0.055 * tall)))
+    placed(fuse(f"{isle.name}_mush{i}_spots", parts, 0.012 * tall, dots, (0, 1), 1, 500), m)
 
-beacon = Island("beacon", (2.45, 0.85, -8.0), 1.10, 1.15, 8, ("mist_rock", "mist_moss"), 3200)
-m = Matrix.Translation(g(*beacon.on(0.05, -0.05, -0.03)))
-placed(lathe("beacon_tower", [(0.36, 0), (0.33, 0.10), (0.27, 0.70), (0.225, 1.28), (0.30, 1.32), (0.30, 1.38), (0.0, 1.38)], "mist_pale", 26), m)
-placed(lathe("beacon_lamp", [(0.0, 1.381), (0.15, 1.39), (0.17, 1.50), (0.15, 1.62), (0.0, 1.63)], "mist_light", 18), m)
-placed(lathe("beacon_hat", [(0.0, 1.645), (0.25, 1.648), (0.17, 1.76), (0.05, 1.90), (0.0, 1.96)], "mist_warm", 22), m)
-bush(beacon, 0, -0.62, 0.20, 0.20, "mist_tree")
-bush(beacon, 1, 0.58, 0.34, 0.16, "mist_tree")
 
-garden = Island("garden", (-4.75, 1.95, -9.0), 1.15, 1.10, 16, ("mist_rock", "mist_moss"), 3200)
-ring = [Vector(g(*garden.on(0.05, 0.1, 0))) + g(0.62 * math.cos(a), 0.62 * math.sin(a) - 0.05, 0) for a in (math.pi * k / 24 for k in range(25))]
-v, uv, f = tube(ring, lambda u: 0.085, 10)
-add("garden_arch", v, f, "mist_pale", uv, True)
-bush(garden, 0, -0.72, -0.35, 0.26, "mist_tree")
-bush(garden, 1, 0.66, -0.55, 0.20, "mist_tree")
-bush(garden, 2, 0.05, -0.55, 0.30, "mist_warm")
+def rock(isle, i, x, z, size, mat):
+    at = isle.on(x, z)
+    balls = [ball((at[0] + dx * size, at[1] + 0.25 * size, at[2] + dz * size), (r * size, r * 0.8 * size, r * 0.9 * size)) for dx, dz, r in ((0, 0, 0.62), (0.45, 0.12, 0.42), (-0.32, 0.22, 0.36))]
+    fuse(f"{isle.name}_rock{i}", balls, 0.07 * size, mat, (0.12 * size, 3 / size), 2, 700)
+
+
+forest = Island("forest", (6.5, -0.25, -3.5), 1.62, 1.55, 5, ("forest_rock", "forest_moss"), 6400)
+for i, (x, z, tall) in enumerate([(-1.14, -0.22, 1.10), (-0.70, -0.86, 1.50), (0.15, -1.00, 1.90), (0.96, -0.70, 1.40), (1.24, 0.02, 0.95), (-1.26, 0.28, 0.72), (0.55, -0.30, 1.05), (-0.30, -0.28, 0.85), (0.98, 0.56, 0.62)]):
+    pine(forest, i, x, z, tall, "forest_tree" if i % 2 else "forest_tree_b", "forest_wood")
+spotted(forest, 0, -0.62, 0.52, 0.52, "forest_pale", "forest_warm", "forest_pale")
+spotted(forest, 1, -0.16, 0.86, 0.34, "forest_pale", "forest_warm", "forest_pale")
+spotted(forest, 2, 0.42, 0.62, 0.42, "forest_pale", "forest_warm", "forest_pale")
+rock(forest, 0, 0.16, 1.16, 0.20, "forest_rock")
+rock(forest, 1, -1.08, 0.72, 0.24, "forest_rock")
+flowers(forest, 30, ("forest_pale", "forest_warm"), [(-0.62, 0.52, 0.26), (-0.16, 0.86, 0.20), (0.42, 0.62, 0.24), (0.16, 1.16, 0.24), (-1.08, 0.72, 0.30), (0.98, 0.56, 0.24), (-1.26, 0.28, 0.2), (-1.14, -0.22, 0.28), (-0.70, -0.86, 0.36), (0.15, -1.00, 0.45), (0.96, -0.70, 0.34), (1.24, 0.02, 0.24), (0.55, -0.30, 0.26), (-0.30, -0.28, 0.22)])
+
+beacon = Island("beacon", (1.9, -0.55, -9.6), 1.55, 1.60, 8, ("beacon_rock", "beacon_moss"), 6000)
+at = (0.10, -0.28)
+m = Matrix.Translation(g(*beacon.on(*at, -0.03)))
+line = [(0.44, 0.0), (0.42, 0.10), (0.36, 0.55), (0.315, 1.05), (0.28, 1.55), (0.27, 1.72)]
+
+
+def tower_part(name, low, high, mat):
+    """A ring of the tower between two heights."""
+    def r(h):
+        for (r0, h0), (r1, h1) in zip(line, line[1:]):
+            if h <= h1:
+                return r0 + (r1 - r0) * (h - h0) / (h1 - h0)
+        return line[-1][0]
+    placed(lathe(name, [(r(low + (high - low) * k / 4), low + (high - low) * k / 4) for k in range(5)], mat, 30), m)
+
+
+for k in range(5):
+    tower_part(f"beacon_tower_ring{k}", 1.72 * k / 5, 1.72 * (k + 1) / 5, "beacon_warm" if k % 2 else "beacon_pale")
+placed(lathe("beacon_tower_top", [(0.0, 1.721), (0.36, 1.725), (0.385, 1.76), (0.36, 1.80), (0.0, 1.80)], "beacon_wood", 30), m)
+placed(lathe("beacon_tower_lamp", [(0.0, 1.801), (0.17, 1.81), (0.20, 1.94), (0.17, 2.08), (0.0, 2.09)], "beacon_light", 20), m)
+placed(lathe("beacon_tower_hat", [(0.0, 2.095), (0.30, 2.10), (0.31, 2.13), (0.20, 2.27), (0.07, 2.42), (0.0, 2.48)], "beacon_warm", 26), m)
+rails = []
+for k in range(12):
+    a = 2 * math.pi * k / 12
+    rails.append(placed(slab("rail", (0.018, 0.13, 0.018), (0, 0, 0), "beacon_wood", 0.006), m @ Matrix.Translation(g(0.345 * math.cos(a), 1.865, 0.345 * math.sin(a)))))
+v, uv, f = tube([g(0.345 * math.cos(2 * math.pi * k / 36), 1.935, 0.345 * math.sin(2 * math.pi * k / 36)) for k in range(37)], lambda u: 0.013, 6)
+o = add("rail", v, f, "beacon_wood", uv, True)
+rails.append(placed(o, m))
+join("beacon_tower_rails", rails)
+n = 10
+arch = [(-0.10, 0.03), (0.10, 0.03)] + [(0.10 * math.cos(math.pi * k / n), 0.27 + 0.10 * math.sin(math.pi * k / n)) for k in range(n + 1)]
+q = len(arch)
+faces = [tuple(range(q)), tuple(reversed(range(q, 2 * q)))] + [(i, i + q, (i + 1) % q + q, (i + 1) % q) for i in range(q)]
+placed(add("beacon_tower_door", [g(a, b, 0.455) for a, b in arch] + [g(a, b, 0.30) for a, b in arch], faces, "beacon_wood", smooth=False), m)
+for k, (up, out) in enumerate([(0.78, 0.352), (1.26, 0.312)]):
+    placed(fuse(f"beacon_tower_window{k}", [ball((0, up, out), (0.055, 0.075, 0.022), 0)], 0.010, "beacon_light", (0, 1), 1, 260), m)
+bush(beacon, 0, -0.92, 0.10, 0.26, "beacon_tree")
+bush(beacon, 1, 0.98, 0.18, 0.22, "beacon_tree")
+bush(beacon, 2, -0.72, -0.82, 0.24, "beacon_tree")
+rock(beacon, 0, 0.72, 0.80, 0.26, "beacon_rock")
+rock(beacon, 1, -0.62, 0.88, 0.20, "beacon_rock")
+fence(beacon, "a", 128, 200, 0.88, "beacon_wood")
+fence(beacon, "b", 40, -30, 0.88, "beacon_wood")
+flowers(beacon, 26, ("beacon_pale", "beacon_warm"), [(0.10, -0.28, 0.56), (-0.92, 0.10, 0.36), (0.98, 0.18, 0.32), (0.72, 0.80, 0.30), (-0.62, 0.88, 0.26), (-0.72, -0.82, 0.34)])
+
+garden = Island("garden", (-6.3, 0.05, -5.0), 1.62, 1.55, 16, ("garden_rock", "garden_moss"), 6400)
+# a round moon gate with a stone path through it
+gate = (0.05, -0.30)
+foot = garden.on(*gate)
+ring = [g(foot[0] + 0.66 * math.sin(a), foot[1] + 0.60 - 0.66 * math.cos(a), foot[2]) for a in (math.radians(32) + (2 * math.pi - math.radians(64)) * k / 40 for k in range(41))]
+v, uv, f = tube(ring, lambda u: 0.085, 12)
+add("garden_gate", v, f, "garden_pale", uv, True)
+for i, (x, z, size, ears, mat) in enumerate([(-1.06, -0.62, 0.32, False, "garden_bloom"), (0.98, -0.68, 0.32, False, "garden_bloom_b"), (0.10, -1.12, 0.38, False, "garden_tree"), (-1.02, 0.22, 0.24, True, "garden_tree"), (1.08, 0.12, 0.24, True, "garden_tree"), (-0.62, 0.86, 0.19, False, "garden_bloom_b"), (0.72, 0.82, 0.19, False, "garden_bloom")]):
+    bush(garden, i, x, z, size, mat, ears)
+path(garden, [(0.08, 1.35), (-0.06, 0.70), (0.10, 0.20), (0.05, -0.25)], 0.26, "garden_rock")
+flowers(garden, 60, ("garden_pale", "garden_warm", "garden_bloom"), [(0.0, 1.2, 0.26), (-0.02, 0.8, 0.26), (0.06, 0.4, 0.26), (0.05, 0.0, 0.26), (0.05, -0.30, 0.34), (-0.6, -0.30, 0.16), (0.7, -0.30, 0.16), (-0.92, -0.62, 0.46), (0.98, -0.68, 0.42), (0.10, -1.12, 0.48), (-1.02, 0.22, 0.32), (1.08, 0.12, 0.32), (-0.62, 0.86, 0.27), (0.72, 0.82, 0.27)])
 
 # ---------------------------------------------------------------- a way of lights from island to island
 def trail(name, a, b, high, count, mat):
     line = bezier([g(*a), g(*a).lerp(g(*b), 0.35) + g(0, high, 0.6), g(*a).lerp(g(*b), 0.75) + g(0, high, 0.3), g(*b)], count)
-    parts = [fuse("dot", [ball((p.x, p.z, -p.y), (0.052, 0.024, 0.052))], 0.012, mat, (0, 1), 1, 120) for p in line]
+    parts = [fuse("dot", [ball((p.x, p.z, -p.y), (0.060, 0.026, 0.060))], 0.013, mat, (0, 1), 1, 120) for p in line]
     join(name, parts)
 
 
-trail("trail_a", (2.75, 0.02, -0.55), (3.30, 0.80, -2.95), 0.10, 9, "dots")
-trail("trail_b", (3.75, 1.25, -5.0), (2.65, 0.95, -6.9), 0.25, 8, "dots_far")
+trail("trail_a", (2.72, 0.02, -0.45), (4.75, -0.20, -2.65), 0.25, 9, "dots")
+trail("trail_b", (5.75, -0.20, -5.35), (3.55, -0.45, -8.55), 0.35, 11, "dots_far")
+trail("trail_c", (0.10, -0.45, -9.35), (-4.55, -0.05, -5.85), 0.45, 14, "dots_far")
 
 # ---------------------------------------------------------------- clouds
 def cloud(name, at, wide, tall, seed, mat, faces=2600, deep=0.6):
@@ -383,32 +523,59 @@ def cloud(name, at, wide, tall, seed, mat, faces=2600, deep=0.6):
 
 for i, (x, y, z, wide, tall, mat) in enumerate(
     [
-        (-3.2, -2.15, 0.9, 1.9, 0.80, "cloud"),
-        (0.1, -2.42, 1.5, 1.7, 0.62, "cloud"),
-        (3.3, -2.10, 1.1, 1.9, 0.85, "cloud"),
-        (-1.4, -1.95, -1.8, 2.2, 0.95, "cloud"),
-        (2.4, -1.80, -2.2, 2.4, 1.00, "cloud"),
-        (5.9, -1.20, -2.8, 2.0, 1.00, "cloud"),
-        (-5.2, -1.10, -3.4, 2.3, 1.15, "cloud"),
-        (4.3, 0.05, -4.6, 1.5, 0.55, "cloud_far"),
-        # the middle of the sky stays open: the moon and the sun go there
-        (2.9, -0.60, -9.4, 2.0, 0.70, "cloud_far"),
-        (-2.9, -1.95, -10.2, 2.6, 0.80, "cloud_far"),
-        (0.6, -1.60, -11.5, 3.0, 0.95, "cloud_far"),
-        (7.4, 1.6, -11.0, 2.8, 1.25, "cloud_far"),
-        (-7.7, 0.35, -10.5, 2.2, 1.05, "cloud_far"),
+        # around the home
+        (-4.0, -2.55, 1.2, 2.2, 0.90, "cloud"),
+        (-0.4, -3.25, 1.7, 2.2, 0.75, "cloud"),
+        (3.7, -2.60, 1.5, 2.2, 0.95, "cloud"),
+        (-2.6, -2.45, -2.6, 2.6, 1.05, "cloud"),
+        (2.9, -2.55, -3.2, 2.6, 1.05, "cloud"),
+        # under and between the others
+        (7.6, -2.35, -2.2, 2.3, 1.00, "cloud"),
+        (6.3, -2.60, -6.0, 2.6, 1.05, "cloud"),
+        (9.9, -1.30, -5.2, 2.2, 1.10, "cloud"),
+        (-7.7, -2.10, -3.2, 2.4, 1.05, "cloud"),
+        (-5.2, -2.95, -7.4, 2.8, 1.05, "cloud"),
+        (-10.2, -1.90, -6.6, 2.3, 1.10, "cloud"),
+        (0.4, -2.75, -7.4, 2.8, 1.05, "cloud"),
+        (3.9, -2.55, -10.6, 2.6, 1.00, "cloud"),
+        (-1.4, -3.60, -11.6, 2.7, 1.00, "cloud"),
+        # far away; the middle of the sky stays open: the moon and the sun go there
+        (11.0, -2.30, -13.5, 3.2, 1.35, "cloud_far"),
+        (-11.5, -3.10, -14.5, 3.3, 1.20, "cloud_far"),
+        (5.4, -3.60, -17.0, 3.8, 1.20, "cloud_far"),
+        (-3.6, -4.70, -17.5, 3.8, 1.15, "cloud_far"),
+        (15.5, -1.40, -9.0, 3.2, 1.50, "cloud_far"),
+        (-16.0, -2.20, -10.5, 3.4, 1.40, "cloud_far"),
+        (13.0, -2.60, -1.5, 3.0, 1.30, "cloud_far"),
+        (-12.8, -2.60, -1.0, 3.0, 1.30, "cloud_far"),
     ]
 ):
-    cloud(f"cloud{i}_puff", (x, y, z), wide, tall, 40 + i, mat, 3000 if mat == "cloud" else 1700)
+    cloud(f"cloud{i:02}_puff", (x, y, z), wide, tall, 40 + i, mat, 2600 if mat == "cloud" else 1500)
 
-grid("sky", 1, 1, lambda u, v: g(-17 + 34 * u, -12 + 19 * v, -16), lambda u, v: (34 * u, 19 * v), "sky")
+# ---------------------------------------------------------------- paper cranes; they are built around the middle of the world, the game lets them fly
+def crane(i):
+    def sheet(what, points, faces):
+        add(f"crane{i}_{what}", [g(*(0.30 * c for c in p)) for p in points], faces, "paper", None, True, False)
+
+    # the head looks along +x
+    sheet("body", [(0.95, 0.42, 0), (0.70, 0.50, 0), (0.30, 0.02, 0.07), (0.30, 0.02, -0.07), (-0.10, -0.12, 0), (-0.35, 0.05, 0.05), (-0.35, 0.05, -0.05), (-1.00, 0.48, 0), (0.0, 0.20, 0)],
+          [(1, 0, 2), (1, 3, 0), (0, 3, 2), (2, 3, 4), (4, 5, 2), (4, 3, 6), (5, 4, 6), (5, 6, 7), (2, 5, 8), (3, 8, 6), (5, 7, 8), (6, 8, 7), (1, 2, 8), (1, 8, 3)])
+    for name, side in (("left", -1), ("right", 1)):
+        sheet(name, [(0.30, 0.06, 0.04 * side), (-0.34, 0.06, 0.04 * side), (0.02, 0.10, 0.62 * side), (-0.20, 0.06, 1.18 * side), (0.12, 0.13, 0.36 * side)], [(0, 1, 4), (0, 4, 2), (1, 2, 4), (1, 3, 2)])
+
+
+for i in range(3):
+    crane(i)
+
+# the game keeps this sheet behind everything, wherever the player looks
+grid("sky", 1, 1, lambda u, v: g(u - 0.5, v - 0.5, 0), lambda u, v: (u, v), "sky")
 
 
 # ---------------------------------------------------------------- soft shadows
 def thing(name):
     """The ground carries everything and is not checked; clouds may melt together."""
     isle, _, what = name.split(".")[0].partition("_")
-    if isle.startswith(("cloud", "sky", "trail")) or what in ("rock", "moss", "path", "flowers", "tree_petals"):
+    if isle.startswith(("cloud", "sky", "trail", "crane")) or what in ("rock", "moss", "path", "flowers", "tree_petals"):
         return None
     return f"{isle}_{what.split('_')[0]}"
 
@@ -431,5 +598,11 @@ for o in meshes:
         soften(o, lambda v: 0.70 + 0.30 * v)
 export(target, meshes, "ISLES")
 if rest:
-    colours = {"roof_a": "7A5BB0", "roof_b": "8E6CC4", "blush": "F0A0B8", "wall": "F2DEC8", "wood": "9A6A50", "door": "7A4A3A", "light": "FFD080", "stone": "B8A4B0", "rock": "7A6A92", "moss": "6E9A5A", "bush": "5A8A50", "bloom": "E07AA8", "petal": "FFB0CC", "bark": "7A5548", "iron": "4A4060", "cloud": "C8B0E0", "sky": "3A3070", "mist_moss": "6070A0", "mist_rock": "5A5088", "mist_tree": "50689A", "mist_pale": "A8A0D0", "mist_warm": "9A78B0", "dots": "FFE0A0"}
-    preview(rest[0], (0.0, 0.42, 0), 12, 8.4, dict(sorted(colours.items(), key=lambda c: -len(c[0]))), (-4, 6, 6), 900)
+    colours = {"moss": "86B84E", "rock": "D2B48E", "cloud": "E8F0FF", "roof": "F0694F", "wood": "C08A5C", "stone": "D8C8AE", "pad_a": "F48FA6", "pad_b": "FFC63F", "pad_c": "3E9DB0", "bloom": "F59AB4", "petal": "FFC6DC", "bush": "6FAA4E", "forest_moss": "9FD6A8", "forest_tree": "6FBFA0", "forest_warm": "FFA08A", "beacon_warm": "FF9E88", "garden_moss": "B8DC9C", "garden_bloom": "F7A8C8", "garden_tree": "88C89A"}
+    views = {"home": ((0, 0.2, 0.2), 24, 9.6), "top": ((0, 0, 0), 80, 10), "forest": ((6.5, 0.2, -3.5), 20, 7.5), "beacon": ((1.9, 0.4, -9.6), 16, 8), "garden": ((-6.3, 0.4, -5.0), 20, 7.5), "world": ((0, 0, -4), 26, 22)}
+    bpy.data.objects["sky"].hide_render = True
+    for name in rest[1:]:
+        look, pitch, far = views[name]
+        preview(f"{rest[0]}{name}.png", look, pitch, far, colours, (look[0] - 5, look[1] + 7, look[2] + 5), 900)
+        for o in [o for o in scene.objects if o.type in ("LIGHT", "CAMERA")]:
+            bpy.data.objects.remove(o)

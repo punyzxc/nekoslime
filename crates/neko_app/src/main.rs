@@ -2,8 +2,10 @@
 // systems of Bevy ask for everything they need in their arguments
 #![allow(clippy::too_many_arguments, clippy::type_complexity)]
 //! NekoSlime: a cosy puzzle about jelly cats and a wooden box.
+mod atlas;
 mod cats;
 mod collection;
+mod folk;
 mod game;
 mod hand;
 mod isles;
@@ -197,6 +199,7 @@ fn main() -> ExitCode {
             StateTransition,
             stage::show_place.after(bevy::state::state::StateTransitionSystems::EnterSchedules),
         )
+        .add_systems(OnEnter(Screen::Map), folk::gather)
         .add_systems(OnExit(Panel::Settings), hand::release_focus)
         .add_systems(OnExit(Panel::Pause), hand::release_focus)
         .add_systems(OnExit(Panel::Win), hand::release_focus)
@@ -229,6 +232,15 @@ fn main() -> ExitCode {
                 game::obey,
                 collection::obey,
                 game::navigate,
+                (
+                    atlas::keys,
+                    atlas::touch,
+                    atlas::obey,
+                    folk::greet,
+                    atlas::fly,
+                )
+                    .chain()
+                    .run_if(in_state(Screen::Map)),
                 hand::forget_held,
                 game::celebrate,
                 stage::travel,
@@ -247,7 +259,9 @@ fn main() -> ExitCode {
                     )
                         .chain()
                         .run_if(stage::on(Place::Room)),
-                    place::float.run_if(stage::on(Place::Isles)),
+                    (isles::raise, place::float, isles::flutter, folk::live)
+                        .chain()
+                        .run_if(stage::on(Place::Isles)),
                 )
                     .chain(),
                 scene::breathe,
@@ -287,6 +301,10 @@ fn window(options: &Options) -> Window {
     Window {
         title: "NekoSlime".into(),
         resolution,
+        // Windows gives the keyboard to a window in the moment it is shown, so this one never is
+        visible: !options.quiet,
+        focused: !options.quiet,
+        skip_taskbar: options.quiet,
         position: if options.play.is_some() {
             WindowPosition::At(IVec2::ZERO)
         } else {
@@ -352,7 +370,7 @@ fn build(
     let pals = room::Pals::new(&mut buffers, &library.cats, game.profile.pair(&library));
     let room = Place::Room.root(&mut commands);
     let file = place::PlaceFile::read(&folder.0, "room").unwrap_or_else(|e| or_stop(e));
-    let things = file
+    let (things, _) = file
         .build(
             &mut commands,
             room,
@@ -378,7 +396,7 @@ fn build(
     );
     let map = place::PlaceFile::read(&folder.0, "isles").unwrap_or_else(|e| or_stop(e));
     let root = Place::Isles.root(&mut commands);
-    let islands = map
+    let (islands, marks) = map
         .build(
             &mut commands,
             root,
@@ -395,12 +413,17 @@ fn build(
         &mut commands,
         root,
         &map,
-        &islands,
+        &marks,
         &textures,
         &sky,
         &mut meshes,
         &mut airs,
     );
+    let atlas = atlas::Atlas::new(&map, &islands, &marks, &library);
+    let folk = folk::Folk::new(&mut buffers, &library, &game, &atlas);
+    folk.spawn(&mut commands, root, &mut meshes, &mut jelly);
+    commands.insert_resource(atlas);
+    commands.insert_resource(folk);
     let gallery = collection::Gallery::new(
         &mut commands,
         &library.cats,
@@ -413,7 +436,6 @@ fn build(
     commands.insert_resource(view::Shots {
         room: file.camera,
         cats: *file.shots.get("cats").unwrap_or(&file.camera),
-        isles: map.camera,
     });
     commands.insert_resource(cats);
     commands.insert_resource(pals);

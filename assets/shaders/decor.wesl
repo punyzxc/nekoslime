@@ -7,6 +7,7 @@ import bevy_pbr::render::{
     mesh_view_bindings as vb,
 };
 import super::edge::{Inside, whole};
+import super::heaven::{on_arc, sky_point};
 import super::field::{pieces, body_sd};
 struct Look { kind: vec4<f32>, a: vec4<f32>, b: vec4<f32>, at: vec4<f32>, day: vec4<f32>, up: vec4<f32>, low: vec4<f32>, up_day: vec4<f32>, low_day: vec4<f32> } // up, low: light from the sky and from the floor by night and by day; kind: what it is (see fragment), its own number, -, how much of the cats' glow it takes; b.w roughness; at: centre of a drawing and its size
 @group(constants::MATERIAL_BIND_GROUP) @binding(101) var<uniform> look: Look;
@@ -90,8 +91,6 @@ fn stars(p: vec2<f32>, t: f32) -> vec3<f32> {
     }
     return c;
 }
-// The way over the islands, in turns from the highest point: both come up on the left and go down behind the house.
-fn on_arc(turn: f32) -> vec2<f32> { let a = turn * 6.28319; return vec2(15.2, 7.0) + vec2(sin(a) * 5.2, cos(a) * 6.5); }
 fn heaven(p: vec2<f32>, t: f32, day: f32) -> vec3<f32> {
     let h = p.y - 8.0; let q = vec2(p.x * 0.30 + t * 0.004, h * 0.62); let mist = fbm(q * 2.0 + 3.0 + 0.6 * vec2(vn(q * 1.7), vn(q * 1.7 + 8.0)));
     let now = sky[0].y; let evening = sky[0].w; // now: 0 the middle of the night, 0.5 noon
@@ -174,9 +173,9 @@ fn fragment(point: Inside, @builtin(front_facing) front: bool) -> FragmentOutput
         let low = smoothstep(-0.9, 0.5, M.y); let edge = pow(1.0 - clamp(dot(N, V), 0.0, 1.0), 2.2);
         let shadow = mix(look.a.rgb, look.day.rgb * 1.25, day); let bright = mix(look.b.rgb, look.at.rgb, day);
         light = mix(shadow * (0.62 + 0.38 * low), bright, lit) + bright * edge * 0.30;
-        light += vec3(1.0, 0.46, 0.22) * exp(-dot(P - vec3(0.95, -0.6, 0.4), P - vec3(0.95, -0.6, 0.4)) * 0.20) * 0.10 * (1.0 - day); // the home warms what floats near it
+        light += vec3(1.0, 0.46, 0.22) * exp(-dot(P - vec3(0.0, -0.9, 0.4), P - vec3(0.0, -0.9, 0.4)) * 0.12) * 0.10 * (1.0 - day); // the home warms what floats near it
         c = vec3(0.0); rough = 1.0;
-    } else if K > 10.5 { light = heaven(in.uv, vb::globals.time, day); c = vec3(0.0); rough = 1.0;
+    } else if K > 10.5 { light = heaven(sky_point(normalize(P - vb::view.world_position.xyz)), vb::globals.time, day); c = vec3(0.0); rough = 1.0;
     } else if K > 8.5 { light = c * look.kind.y * mix(1.0, 0.10 + look.at.x, day); c *= 0.2; } // a lamp; at.x: how much of it is left by day
     if K > 9.5 || (K > 3.5 && K < 4.5) { // the sky, clouds and the window shine by themselves, lamps have nothing to add
         var own: FragmentOutput; own.color = main_pass_post_lighting_processing(pbr, vec4(light, 1.0)); return own;
