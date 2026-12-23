@@ -5,7 +5,6 @@ use crate::{
     cats::{Cats, LightCamera},
     collection::{Collection, Gallery},
     game::{Game, Library},
-    materials::JellyMaterial,
     scene::MainCamera,
     settings::Prefs,
     sound::Night,
@@ -146,18 +145,14 @@ fn work_ends(mut m: ResMut<Meter>) {
 
 /// How long the graphics card works on a frame.
 #[derive(SystemParam)]
-pub struct Card<'w, 's> {
+pub struct Card<'w> {
     diagnostics: Res<'w, DiagnosticsStore>,
     prefs: Res<'w, Prefs>,
-    jellies: Query<'w, 's, &'static ViewVisibility, With<MeshMaterial3d<JellyMaterial>>>,
 }
 
-impl Card<'_, '_> {
+impl Card<'_> {
     /// Milliseconds of the card for one frame.
     pub fn time(&self) -> f64 {
-        // see-through bodies are drawn in layers, never more of them than bodies
-        let bodies = self.jellies.iter().filter(|v| v.get()).count();
-        let layers = (self.prefs.video.jelly_layers as usize).min(bodies);
         self.diagnostics
             .iter()
             .filter(|x| x.path().as_str().contains("elapsed_gpu"))
@@ -165,15 +160,7 @@ impl Card<'_, '_> {
                 x.measurement()
                     .is_some_and(|m| m.time.elapsed().as_secs_f32() < 1.)
             })
-            .filter_map(|x| {
-                // passes that run several times in a frame are averaged under one name
-                let times = if x.path().as_str().contains("transmissive") {
-                    layers as f64
-                } else {
-                    1.
-                };
-                Some(x.average()? * times)
-            })
+            .filter_map(|x| x.average())
             .sum()
     }
 }

@@ -185,6 +185,11 @@ impl Cats {
         self.kinds.len()
     }
 
+    /// Everybody as the shaders see them.
+    pub fn pieces(&self) -> &[Piece] {
+        &self.pieces
+    }
+
     pub fn turn_of(&self, cat: usize) -> u8 {
         self.turns[cat]
     }

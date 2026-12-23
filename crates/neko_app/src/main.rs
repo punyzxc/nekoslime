@@ -10,6 +10,7 @@ mod folk;
 mod game;
 mod hand;
 mod isles;
+mod layers;
 mod look;
 mod materials;
 mod place;
@@ -159,6 +160,7 @@ fn main() -> ExitCode {
         probe::plugin,
         ui::plugin,
         engine::plugin,
+        layers::plugin,
     ));
     let left = ShadersLeft::default();
     app.sub_app_mut(RenderApp)

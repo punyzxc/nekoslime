@@ -1,6 +1,6 @@
 use crate::{Figure, Herd, Loaf, MAX_NODES, body::tangents, field::EAR};
 use bytemuck::{Pod, Zeroable};
-use glam::{FloatExt, Vec2, Vec3, Vec4};
+use glam::{FloatExt, Quat, Vec2, Vec3, Vec4};
 
 /// Direction to the lamp. The shaders keep the same numbers; a test compares them.
 pub const KEY_DIR: Vec3 = Vec3::new(-0.5150, 0.7070, -0.4845);
@@ -119,6 +119,76 @@ impl Piece {
         }
         self.face.x = herd.wears(cat).1;
         self.trim.w = b.tempo();
+    }
+
+    /// Boxes in the world, the lowest and the highest corner of each, that hold the whole cat together: skin, ears and shivers.
+    pub fn reach(&self) -> Vec<[Vec3; 2]> {
+        let live = self.aux[0].w.abs().min(2.);
+        let spare = Vec3::splat(0.05 + 0.03 * live);
+        // how wide the body gets at some height when it is squashed or stretched, and how far its top leans
+        let wide = |i: usize| {
+            let (tall, x) = (self.nodes[i].w, self.aux[i]);
+            let foot = 1. + (1. - tall) * self.rest[i].w * 0.55;
+            let top = 1. - (1. - tall) * self.rest[i].w * 0.75;
+            (
+                x.z * foot.max(top).max(1.),
+                Vec3::new(x.x.abs(), 0., x.y.abs()) * 1.69,
+            )
+        };
+        let (foot, right, left) = (self.ears[0], self.ears[1], self.ears[2]);
+        if self.form.z > 0. {
+            let (girth, lean) = wide(0);
+            let at = self.nodes[0];
+            let side = Vec3::new(
+                self.form.x.max(foot.x + foot.y).max(right.x + right.w) * girth,
+                0.,
+                self.form.y * girth,
+            ) + lean;
+            let high = self.form.z.max(right.y + right.w) * at.w;
+            let turn = Quat::from_rotation_z(self.face.x);
+            let mut all = [Vec3::MAX, Vec3::MIN];
+            for x in [-side.x, side.x] {
+                for y in [0., high] {
+                    let p = turn * Vec3::new(x, y, 0.);
+                    all = [all[0].min(p), all[1].max(p)];
+                }
+            }
+            let (at, deep) = (at.truncate(), Vec3::Z * side.z);
+            return vec![[at + all[0] - deep - spare, at + all[1] + deep + spare]];
+        }
+        // the outline of one cell and its height, see `profile` in the shader
+        let (round, tall) = (0.455, 0.70);
+        let part = |a: usize, b: usize, bow: Vec3| {
+            let (p, q) = (self.nodes[a], self.nodes[b]);
+            let ((ga, la), (gb, lb)) = (wide(a), wide(b));
+            let side = Vec3::new(1., 0., 1.) * round * ga.max(gb) + la.max(lb) + bow + spare;
+            let up = Vec3::Y * tall * p.w.max(q.w);
+            let (p, q) = (p.truncate(), q.truncate());
+            [p.min(q) - side, p.max(q) + side + up]
+        };
+        let mut all = vec![];
+        for i in 0..self.info.y as usize {
+            // a curve never leaves its chord by more than this part of its tangents
+            let bow = self.tangents[2 * i].abs() + self.tangents[2 * i + 1].abs();
+            let link = self.links[i];
+            all.push(part(
+                link.x as usize,
+                link.y as usize,
+                bow.truncate() * 0.149,
+            ));
+        }
+        if all.is_empty() {
+            all.push(part(0, 0, Vec3::ZERO));
+        }
+        // ears stand on the head, lie back in the top view and go round while the cat turns
+        let (girth, lean) = wide(0);
+        let at = self.nodes[0];
+        let ear = |t: Vec4| Vec2::new(t.x.abs() + 0.045, t.z.abs() + 0.14).length() + t.w;
+        let side = Vec3::new(1., 0., 1.) * ear(right).max(ear(left)) * girth + lean + spare;
+        let up = Vec3::Y * (right.y + right.w).max(left.y + left.w) * at.w;
+        let at = at.truncate();
+        all.push([at - side, at + side + up]);
+        all
     }
 
     /// Has the body moved by more than `far` since the other picture of it? Bubbles and faces do not count.
