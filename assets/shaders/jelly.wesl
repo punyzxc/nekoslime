@@ -85,6 +85,15 @@ fn ears_seen(id: u32) -> f32 { return ears_out(id); }
 fn hash3(n: f32) -> vec3<f32> { return fract(sin(vec3(n, n + 1.7, n + 4.1) * 12.9898) * 43758.5453); }
 fn n3(p: vec3<f32>) -> f32 { return (sin(p.x * 1.7 + sin(p.y * 2.3 + p.z)) + sin(p.y * 1.9 + sin(p.z * 2.1 + p.x)) + sin(p.z * 1.6 + sin(p.x * 2.6 + p.y))) / 3.0; }
 
+// 1 where two arms of the body meet, 0 away from there.
+@if(LOAF)
+fn elbow(id: u32, p: vec3<f32>) -> f32 { return 0.0; }
+@if(!LOAF)
+fn elbow(id: u32, p: vec3<f32>) -> f32 {
+    var w = 0.0;
+    for (var i = 0u; i < u32(pieces[id].info.y); i++) { let sg = pieces[id].segs[i]; if sg.z > 0.0 { w = max(w, smoothstep(0.66, 0.30, distance(p.xz, pieces[id].nodes[u32(sg.x)].xz))); } }
+    return w;
+}
 @vertex
 fn vertex(v_in: Vertex) -> VertexOutput {
     var out: VertexOutput;
@@ -109,7 +118,7 @@ fn vertex(v_in: Vertex) -> VertexOutput {
     let h = pieces[id].rest[HEAD].xyz;
     // the face looks at the player whatever the body does, so it is measured from the head in upright directions
     let sp = spin_at(id, at); let u = at.xz - h.xz; out.uv = vec2(u.x * cos(sp) - u.y * sin(sp), u.x * sin(sp) + u.y * cos(sp));
-    out.uv_b = vec2(at.y, 0.0);
+    out.uv_b = vec2(at.y, elbow(id, p));
 @if(VERTEX_OUTPUT_INSTANCE_INDEX)
     out.instance_index = v_in.instance_index;
     return out;
@@ -219,8 +228,8 @@ fn marking(q: vec3<f32>, id: u32) -> vec4<f32> {
 }
 
 // Which way the body looks around a point, not exactly in it: a highlight flows over a crease instead of breaking there.
-fn soft_grad(id: u32, p: vec3<f32>) -> vec3<f32> {
-    let e = 0.075 * min(pieces[id].info.z, 1.0); let k = vec2(1.0, -1.0);
+fn soft_grad(id: u32, p: vec3<f32>, wide: f32) -> vec3<f32> {
+    let e = wide * min(pieces[id].info.z, 1.0); let k = vec2(1.0, -1.0);
     return normalize(k.xyy * slime_sd(id, p + k.xyy * e) + k.yyx * slime_sd(id, p + k.yyx * e) + k.yxy * slime_sd(id, p + k.yxy * e) + k.xxx * slime_sd(id, p + k.xxx * e));
 }
 // A tiny cat of the islands has the same bright foot as a big one, only smaller.
@@ -237,9 +246,9 @@ fn fragment(in: VertexOutput, @builtin(front_facing) front: bool) -> FragmentOut
     let wq = q * 5.2 + seed; // slime is never perfectly even: a slow swell bends every highlight
     let swell = vec3(n3(wq), n3(wq + 9.1), n3(wq + 17.7));
     var skin = normalize(in.world_normal);
-    // where the skin bends sharply, at an ear or in an elbow, the mesh is too coarse for a clean highlight: ask the body itself
-    let bend = length(fwidth(in.world_normal));
-    if bend > 0.045 { skin = normalize(mix(skin, soft_grad(id, P), smoothstep(0.045, 0.10, bend))); }
+    // where the skin bends sharply, at an ear or where arms meet, a highlight would break into splinters: look at the body more broadly
+    let elbow = in.uv_b.y; let bend = smoothstep(0.045, 0.10, length(fwidth(in.world_normal)));
+    if max(elbow, bend) > 0.01 { skin = normalize(mix(skin, soft_grad(id, P, mix(0.075, 0.17, elbow)), max(elbow, bend))); }
     let N = normalize(skin + swell * 0.034);
     let V = normalize(vb::view.world_position.xyz - P);
     let NoV = clamp(dot(N, V), 0.0, 1.0);

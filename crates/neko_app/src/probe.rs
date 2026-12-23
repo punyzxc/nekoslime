@@ -302,7 +302,8 @@ impl Robot {
             let number = |s: &str| s.trim().parse::<f32>().map_err(|e| format!("{part}: {e}"));
             match name {
                 "wait" => steps.push_back(Step::Wait(number(value)?)),
-                "bench" => steps.push_back(Step::Bench(number(value)?)),
+                // `gauge` is the same in a window that nobody sees: good for comparing, not for frames per second
+                "bench" | "gauge" => steps.push_back(Step::Bench(number(value)?)),
                 "over" => {
                     let (cat, node) = value.split_once('.').unwrap_or((value, "0"));
                     steps.push_back(Step::Over(number(cat)? as usize, number(node)? as usize));
