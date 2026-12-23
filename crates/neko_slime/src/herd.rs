@@ -4,6 +4,7 @@ use crate::{
     body::{contacts, knock},
 };
 use glam::{FloatExt, Vec2, Vec3, Vec3Swizzles};
+use std::f32::consts::FRAC_PI_2;
 
 /// Length of one step of the simulation, seconds. The feel was tuned at this pace.
 pub const STEP: f32 = 1. / 240.;
@@ -19,6 +20,16 @@ const QUICK: f32 = 20.;
 /// How much of a landing the neighbours get to feel, and a finger press.
 const LANDING: f32 = 0.68;
 const FINGER: (f32, f32) = (0.56, 3.6);
+
+/// Height of the table cloth; the floor of the box is 0. The shaders keep the same number, a test compares them.
+pub const CLOTH: f32 = -0.42;
+/// A cat goes down to this height above its place, and there it is let go.
+const LET_GO: f32 = 0.55;
+/// Nothing in the air may take longer than this, seconds. Whatever holds a cat back, it lies down then.
+const PATIENCE: f32 = 2.5;
+
+/// Further than this from its place a resting cat is lost and flies home.
+const LOST: f32 = 0.30;
 
 /// A cat has touched the ground.
 #[derive(Clone, Copy, Debug)]
@@ -50,6 +61,8 @@ struct Flight {
     floor: Option<usize>,
     path: Vec2,
     landing: bool,
+    /// Seconds since it left.
+    age: f32,
 }
 
 #[derive(Debug)]
@@ -57,6 +70,10 @@ pub struct Herd {
     pub bodies: Vec<Body>,
     pub(crate) before: Vec<Body>,
     hands: Vec<Hand>,
+    /// For how long each one has been resting away from its place, seconds.
+    lost: Vec<f32>,
+    /// How many times a flight had to be cut short; a healthy herd never needs it.
+    pub forced: u32,
     pub time: f32,
     left: f32,
     /// Seats of a pile: where every next body sits on the first one at rest, and how tall the first one is.
@@ -73,6 +90,8 @@ impl Herd {
         Self {
             before: bodies.clone(),
             hands: vec![Hand::Free; bodies.len()],
+            lost: vec![0.; bodies.len()],
+            forced: 0,
             bodies,
             time: 0.,
             left: 0.,
@@ -131,12 +150,26 @@ impl Herd {
 
     /// The cat goes to a new home by itself: up, over the others, down.
     pub fn send(&mut self, cat: usize, home: Vec3, delay: f32) {
+        // whoever is in the air already keeps its floor. If it waited for a free way up instead,
+        // it and a cat above it could wait for each other forever
+        let (floor, delay) = match self.hands[cat] {
+            Hand::Player { lifted: true, .. } => {
+                // the hand carries on the lowest floor, and somebody may be crossing it
+                self.hands[cat] = Hand::Free;
+                (self.free_floor().or(Some(0)), 0.)
+            }
+            Hand::Flight(Flight {
+                floor: Some(floor), ..
+            }) => (Some(floor), 0.),
+            _ => (None, delay),
+        };
         self.hands[cat] = Hand::Flight(Flight {
             home,
             delay,
-            floor: None,
-            path: Vec2::ZERO,
+            floor,
+            path: self.bodies[cat].nodes[0].p.xz(),
             landing: false,
+            age: 0.,
         });
     }
 
@@ -207,7 +240,21 @@ impl Herd {
         // nobody moves sideways before the walls and the neighbours are below
         let clear = ease(0.40, 0.75, body.lowest());
         match self.hands[cat] {
-            Hand::Free => self.bodies[cat].held = None,
+            Hand::Free => {
+                let off = body.nodes[0].p.xz().distance(body.home.xz());
+                let home = body.home;
+                self.bodies[cat].held = None;
+                self.lost[cat] = if off > LOST {
+                    self.lost[cat] + STEP
+                } else {
+                    0.
+                };
+                // it was pushed away and something stands between it and its place: over the top then
+                if self.lost[cat] > 0.4 && self.pile.is_none() {
+                    self.lost[cat] = 0.;
+                    self.send(cat, home, 0.);
+                }
+            }
             Hand::Player {
                 node,
                 from,
@@ -229,17 +276,22 @@ impl Herd {
             }
             Hand::Flight(mut f) => {
                 f.delay -= STEP;
-                if f.floor.is_none() && f.delay <= 0. && self.open(cat, body, true) {
-                    f.floor = self.free_floor();
+                f.age += if f.delay <= 0. { STEP } else { 0. };
+                let tired = f.age > PATIENCE;
+                if f.floor.is_none() && f.delay <= 0. && (tired || self.open(cat, body, true)) {
+                    f.floor = self.free_floor().or(tired.then_some(0));
                     f.path = body.nodes[0].p.xz();
                 }
                 let arrived = f.floor.is_some()
                     && body.nodes[0].p.xz().distance(f.home.xz()) < 0.06
-                    && body.spin.abs() < 0.12;
-                f.landing |= arrived && self.open(cat, body, false);
+                    && body.spin.abs() < 0.12
+                    && body.still();
+                f.landing |= arrived && (tired || self.open(cat, body, false));
+                self.forced += u32::from(tired && f.age - STEP <= PATIENCE);
                 let body = &mut self.bodies[cat];
                 let Some(floor) = f.floor else {
-                    // waits for its turn where it is
+                    // waits for its turn lying down: in the air it would stand in somebody's way
+                    body.held = None;
                     self.hands[cat] = Hand::Flight(f);
                     return;
                 };
@@ -248,17 +300,17 @@ impl Herd {
                     let speed = (way.length() * 11.).clamp(1.2, 11.) * clear;
                     f.path += way.clamp_length_max(speed * STEP);
                 }
-                let height = if f.landing {
-                    0.55
+                // over the walls while it travels, straight down to its own place at the end
+                let y = if f.landing {
+                    f.home.y + LET_GO
                 } else {
-                    HOVER + floor as f32 * FLOOR
+                    f.home.y.max(body.home.y).max(0.) + HOVER + floor as f32 * FLOOR
                 };
-                if f.landing && body.lowest() < f.home.y + 0.70 {
+                if f.landing && body.nodes[0].p.y < f.home.y + LET_GO + 0.15 {
                     body.home = f.home;
                     body.held = None;
                     self.hands[cat] = Hand::Free;
                 } else {
-                    let y = f.home.y.max(body.home.y).max(0.) + height;
                     body.held = Some((0, Vec3::new(f.path.x, y, f.path.y)));
                     self.hands[cat] = Hand::Flight(f);
                 }
@@ -294,6 +346,15 @@ impl Herd {
     /// The body one step ago, the body now, and how far the picture is between them.
     pub(crate) fn frames(&self, cat: usize) -> (&Body, &Body, f32) {
         (&self.before[cat], &self.bodies[cat], self.between())
+    }
+
+    /// Which mesh a turning cat wears: so many quarters further than its figure, and the angle left between the two.
+    /// The angle never exceeds an eighth of a turn, so the skin is never torn.
+    pub fn wears(&self, cat: usize) -> (i32, f32) {
+        let (a, b, k) = self.frames(cat);
+        let spin = a.spin.lerp(b.spin, k);
+        let quarters = (spin / FRAC_PI_2).round();
+        (quarters as i32, spin - quarters * FRAC_PI_2)
     }
 
     /// Smoothed position of the whole cat, for sorting.

@@ -23,8 +23,10 @@ function Invoke-Game([string]$Name, [string]$Play) {
 try {
     Invoke-Game 'first start' ('wait:1.5; expect:screen=Home; click:Котики; wait:1.2; expect:screen=Cats; key:F2; wait:0.4; type:Нот; click:Поле имени; wait:0.3; key:End; type:ка; key:Enter;' +
         'wait:0.4; expect:name.lavender=Нотка; key:Esc; wait:1.2; click:Острова; wait:2; expect:screen=Map; key:Enter; wait:2;' +
-        'expect:screen=Play; key:H; wait:2; expect:placed=1; key:Z; wait:1; expect:placed=0; key:H; wait:2; expect:placed=1; quit')
+        'expect:screen=Play; key:H; wait:2; expect:placed=1; key:Z; wait:1; expect:placed=0;' +
+        'over:1; down; at:-4,0.5; up; over:3; down; at:0.5,-0.5; key:R; up; over:2; down; at:4,2; up; wait:1.5; expect:flying=0;' +
+        'key:H; wait:2; quit')
     if (-not (Test-Path (Join-Path $saves 'profile.json'))) { throw 'The game was not saved' }
-    Invoke-Game 'second start' 'wait:1.5; expect:screen=Home; expect:name.lavender=Нотка; key:Enter; wait:2; expect:screen=Play; expect:placed=1; quit'
+    Invoke-Game 'second start' 'wait:1.5; expect:screen=Home; expect:name.lavender=Нотка; key:Enter; wait:2; expect:screen=Play; expect:flying=0; quit'
 }
 finally { Remove-Item $work -Recurse -Force }

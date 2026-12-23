@@ -22,6 +22,9 @@ fn vn(p: vec2<f32>) -> f32 {
     return textureSampleLevel(noise, noise_s, (i + u + 0.5) / 256.0, 0.0).r;
 }
 fn fbm(p: vec2<f32>) -> f32 { return vn(p) * 0.55 + vn(p * 2.1 + 3.1) * 0.29 + vn(p * 4.3 + 7.7) * 0.16; }
+// The same noise for patterns on things: grains smaller than a pixel would sparkle when the camera moves, so they fade into their middle tone.
+fn va(p: vec2<f32>) -> f32 { let w = fwidth(p); return mix(vn(p), 0.5, smoothstep(0.35, 0.95, max(w.x, w.y))); }
+fn fba(p: vec2<f32>) -> f32 { return va(p) * 0.55 + va(p * 2.1 + 3.1) * 0.29 + va(p * 4.3 + 7.7) * 0.16; }
 fn sg(p: vec2<f32>, a: vec2<f32>, b: vec2<f32>) -> f32 { let h = clamp(dot(p - a, b - a) / dot(b - a, b - a), 0.0, 1.0); return length(p - a - (b - a) * h); }
 fn egg(p: vec2<f32>, c: vec2<f32>, r: vec2<f32>) -> f32 { return (length((p - c) / r) - 1.0) * min(r.x, r.y); }
 fn smin(a: f32, b: f32, k: f32) -> f32 { let h = max(k - abs(a - b), 0.0) / k; return min(a, b) - h * h * k * 0.25; }
@@ -126,19 +129,19 @@ fn fragment(in: VertexOutput, @builtin(front_facing) front: bool) -> FragmentOut
         c = mix(vec3(dot(w, vec3(0.2126, 0.7152, 0.0722))), w, 0.55) * 2.2 * c * (0.86 + 0.28 * id) * mix(0.55, 1.0, smoothstep(0.0, 0.014, e)); rough = clamp(s.z + look.b.w - 0.5, 0.25, 1.0);
         N = normalize(N + (s.xyx * 2.0 - 1.0) * vec3(1.0, 0.0, 1.0) * 0.05);
     } else if K > 1.5 && K < 2.5 { // brushed wool
-        let u = in.uv * vec2(7.3, 1.0); let tuft = fbm(u * 11.0); let lint = fbm(u * vec2(150.0, 90.0)); let hair = vn(u * vec2(320.0, 60.0) + 7.0 * tuft);
+        let u = in.uv * vec2(7.3, 1.0); let tuft = fba(u * 11.0); let lint = fba(u * vec2(150.0, 90.0)); let hair = va(u * vec2(320.0, 60.0) + 7.0 * tuft);
         c *= 0.62 + 0.26 * tuft + 0.34 * lint + 0.16 * hair; rough = 0.97; fuzz = 0.34;
         N = normalize(N + vec3(lint - 0.42, hair - 0.45, tuft - 0.42) * 0.22);
     } else if K > 2.5 && K < 3.5 { // the plaid
         let u = in.uv * look.at.w; let f = abs(fract(u) - 0.5); let band = smoothstep(vec2(0.262), vec2(0.238), f); let thin = smoothstep(vec2(0.026), vec2(0.014), abs(f - 0.375));
-        let weave = fbm(in.uv * vec2(40.0, 700.0)) + fbm(in.uv * vec2(700.0, 40.0));
+        let weave = fba(in.uv * vec2(40.0, 700.0)) + fba(in.uv * vec2(700.0, 40.0));
         c = mix(look.a.rgb, look.b.rgb, 0.5 * (band.x + band.y)); c = mix(c, look.at.rgb, 0.16 * (thin.x + thin.y)) * (0.72 + 0.30 * weave); rough = 0.95; fuzz = 0.22;
     } else if K > 3.5 && K < 4.5 { // the window
         let w = in.uv;
         if day < 1.0 { light = rain(w, vb::globals.time) * (1.0 - day); } if day > 0.0 { light += morning(w, vb::globals.time) * day; } light *= look.b.x;
         c = vec3(0.01); rough = 0.2; glow = 0.0;
     } else if K > 4.5 && K < 5.5 { // the cloth of a lamp shade with a bulb behind it: at.y where, at.w how far it reaches
-        let h = (P.y - look.at.y) / look.at.w; let thread = 0.90 + 0.12 * vn(vec2(atan2(P.x - look.at.x, P.z - look.at.z) * 90.0, P.y * 60.0)) + 0.06 * vn(vec2(P.x * 30.0, P.y * 420.0));
+        let h = (P.y - look.at.y) / look.at.w; let thread = 0.90 + 0.12 * va(vec2(atan2(P.x - look.at.x, P.z - look.at.z) * 90.0, P.y * 60.0)) + 0.06 * va(vec2(P.x * 30.0, P.y * 420.0));
         light = mix(look.a.rgb, look.b.rgb, exp(-h * h * 1.8)) * look.kind.y * (0.42 + 0.80 * exp(-h * h)) * thread * mix(1.0, 0.10, day); c *= mix(0.5, 1.0, day) * thread; rough = 0.95;
     } else if K > 5.5 && K < 6.5 { // a leaf with a midrib
         let rib = smoothstep(0.07, 0.0, abs(in.uv.x)); let vein = smoothstep(0.30, 0.0, abs(fract((in.uv.y - abs(in.uv.x) * 0.45) * 7.0) - 0.5)) * 0.5;
@@ -148,7 +151,7 @@ fn fragment(in: VertexOutput, @builtin(front_facing) front: bool) -> FragmentOut
         let d = select(smile(p), max(head(p), -smile(p)), look.kind.y < 1.5);
         c = mix(c, look.b.rgb, smoothstep(aa, -aa, d) * smoothstep(0.1, 0.4, N.z));
     } else if K > 7.5 && K < 8.5 { // heavy cloth: the curtain
-        c *= 0.75 + 0.5 * fbm(in.uv * vec2(60.0, 9.0)); rough = 0.9; fuzz = 0.12;
+        c *= 0.75 + 0.5 * fba(in.uv * vec2(60.0, 9.0)); rough = 0.9; fuzz = 0.12;
     } else if K > 9.5 && K < 10.5 { // a cloud: a, b its shadow and light by night, day, at the same by day. Light wanders inside it, so nothing here is hard
         let V = normalize(vb::view.world_position.xyz - P); let q = P.xy * 1.3 + vec2(vb::globals.time * 0.012, 0.0); let curl = vec3(fbm(q * 2.3), fbm(q * 2.3 + 5.0), 0.5) - 0.5;
         let M = normalize(N + curl * 0.75); let lit = smoothstep(-0.55, 0.95, dot(M, normalize(vec3(-0.45, 0.80, 0.40)))) * (0.55 + 0.45 * soft);

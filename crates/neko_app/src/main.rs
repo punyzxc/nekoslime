@@ -178,6 +178,8 @@ fn main() -> ExitCode {
         .init_resource::<hand::Mouse>()
         .init_resource::<scene::Landing>()
         .init_resource::<settings::Idle>()
+        .init_resource::<settings::Sizes>()
+        .init_resource::<settings::Warming>()
         .init_resource::<view::View>()
         .init_resource::<stage::Travel>()
         .init_resource::<collection::Collection>()
@@ -204,6 +206,8 @@ fn main() -> ExitCode {
                 settings::apply_to_picture.run_if(resource_changed::<Prefs>),
                 settings::save.run_if(resource_changed::<Prefs>),
                 settings::fit_picture,
+                settings::list_sizes,
+                settings::focus,
                 settings::pace,
                 report_failed_saves,
             ),
@@ -410,6 +414,7 @@ fn open_curtain(
     mut travel: ResMut<stage::Travel>,
     mut next: ResMut<NextState<Screen>>,
     mut toasts: MessageWriter<ui::toast::Toast>,
+    mut warming: ResMut<settings::Warming>,
     mut steady: Local<u32>,
 ) {
     *steady = if left.0.load(Ordering::Relaxed) == 0 {
@@ -418,6 +423,10 @@ fn open_curtain(
         0
     };
     if *steady <= STEADY {
+        return;
+    }
+    if !warming.0 {
+        (warming.0, *steady) = (true, 0);
         return;
     }
     info!("ready after {:.1} s", time.elapsed_secs());

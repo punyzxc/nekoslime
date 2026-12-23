@@ -20,8 +20,7 @@ use neko_core::Turn;
 use neko_slime::{Body, Bubble, Dice, Figure, Herd, MAX_BUBBLES, Piece, STEP};
 use std::{collections::HashMap, sync::Arc};
 
-/// Height of the table cloth; the floor of the box is 0.
-pub const CLOTH: f32 = -0.42;
+pub use neko_slime::CLOTH;
 
 /// One cat in all four orientations.
 struct Kind {
@@ -43,6 +42,8 @@ pub struct Cats {
     bubbles: Vec<Vec<Bubble>>,
     /// How every cat is turned now.
     turns: Vec<u8>,
+    /// Which mesh it wears: half way through a turn the old one is changed for the new one.
+    worn: Vec<u8>,
     dice: Dice,
     /// What the light map was drawn from last time.
     baked: Vec<Piece>,
@@ -93,6 +94,7 @@ impl Cats {
             pieces,
             bubbles: vec![],
             turns: vec![],
+            worn: vec![],
             dice: Dice(0x51F1_5EED),
         }
     }
@@ -171,6 +173,7 @@ impl Cats {
         }
         self.herd = Herd::new(bodies);
         self.turns = spots.iter().map(|s| s.1).collect();
+        self.worn.clone_from(&self.turns);
     }
 
     pub fn len(&self) -> usize {
@@ -197,7 +200,6 @@ impl Cats {
         }
         self.turns[cat] = quarters;
         let figure = self.kinds[cat].figures[usize::from(quarters)].clone();
-        self.pieces[cat].set_figure(&figure, cat as f32 * 1.7);
         self.herd.turn(cat, figure, way);
     }
 
@@ -278,6 +280,11 @@ pub fn advance(
     let dt = time.delta_secs().min(0.05) / steps as f32;
     for i in 0..cats.len() {
         let piece = &mut cats.pieces[i];
+        let worn = (i32::from(cats.turns[i]) + cats.herd.wears(i).0).rem_euclid(4) as u8;
+        if cats.worn[i] != worn {
+            cats.worn[i] = worn;
+            piece.set_figure(&cats.kinds[i].figures[usize::from(worn)], i as f32 * 1.7);
+        }
         piece.set_pose(&cats.herd, i);
         let body = &cats.herd.bodies[i];
         for (j, bubble) in cats.bubbles[i].iter_mut().enumerate() {
@@ -324,7 +331,7 @@ pub fn place(
         }
         seen.set_if_neq(Visibility::Inherited);
         t.translation = cats.herd.place(stand.0);
-        let now = &cats.kinds[stand.0].meshes[usize::from(cats.turns[stand.0])];
+        let now = &cats.kinds[stand.0].meshes[usize::from(cats.worn[stand.0])];
         if mesh.0 != *now {
             mesh.0 = now.clone();
         }

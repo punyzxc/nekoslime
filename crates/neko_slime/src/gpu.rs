@@ -103,7 +103,7 @@ impl Piece {
         for (to, t) in self.tangents.iter_mut().zip(t) {
             *to = t.extend(0.);
         }
-        self.face.x = a.spin.lerp(b.spin, k);
+        self.face.x = herd.wears(cat).1;
         self.trim.w = b.tempo();
     }
 

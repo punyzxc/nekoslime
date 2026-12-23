@@ -43,7 +43,10 @@ pub enum GlassTone {
 pub enum ScreenMode {
     #[default]
     Windowed,
+    /// A window without a frame over the whole monitor.
     Borderless,
+    /// The monitor belongs to the game alone and may change its resolution.
+    Fullscreen,
 }
 
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
@@ -68,6 +71,8 @@ pub enum Shadows {
 #[serde(default)]
 pub struct Video {
     pub mode: ScreenMode,
+    /// Width and height in pixels; nothing = as big as the monitor, for a window as big as is comfortable.
+    pub size: Option<[u32; 2]>,
     pub vsync: bool,
     /// Frames per second; 0 means no limit.
     pub fps_limit: u32,
@@ -136,6 +141,7 @@ impl Default for Video {
     fn default() -> Self {
         Self {
             mode: ScreenMode::default(),
+            size: None,
             vsync: true,
             fps_limit: 0,
             rest_when_idle: true,
@@ -184,6 +190,9 @@ impl Document for Settings {
     fn tidy(&mut self) {
         let v = &mut self.video;
         v.render_scale = v.render_scale.clamp(50, 100);
+        v.size = v
+            .size
+            .map(|[w, h]| [w.clamp(960, 7680), h.clamp(540, 4320)]);
         v.jelly_layers = v.jelly_layers.clamp(1, 8);
         if v.fps_limit != 0 {
             v.fps_limit = v.fps_limit.clamp(30, 500);

@@ -15,6 +15,6 @@ pub use bubble::{Bubble, Dice};
 pub use field::{Pose, into_walls, overlap, round_cone, smin};
 pub use figure::{Figure, Link, MAX_NODES};
 pub use gpu::{KEY_DIR, MAX_BUBBLES, Piece};
-pub use herd::{HOVER, Herd, Landing, STEP};
+pub use herd::{CLOTH, HOVER, Herd, Landing, STEP};
 pub use loaf::Loaf;
 pub use surface::{Surface, skin};

@@ -160,6 +160,11 @@ impl Body {
         self.nodes.iter().map(|n| n.p.y).fold(f32::MAX, f32::min)
     }
 
+    /// Has it stopped turning?
+    pub(crate) fn still(&self) -> bool {
+        self.spin_v.abs() < 1.5
+    }
+
     /// Takes the same cat in another orientation. The body stays where it is and turns there with a swing.
     pub fn turn(&mut self, figure: Figure, quarters: i32) {
         assert_eq!(
@@ -182,7 +187,8 @@ impl Body {
     pub fn step(&mut self, dt: f32, time: f32) -> f32 {
         if self.spin != 0. || self.spin_v != 0. {
             // no turning between the walls: first up, then round
-            let free = if self.spin.abs() < 0.15 {
+            // but whoever has been let go finishes its turn anyway
+            let free = if self.spin.abs() < 0.15 || self.held.is_none() {
                 1.
             } else {
                 ease(0.40, 0.75, self.lowest())

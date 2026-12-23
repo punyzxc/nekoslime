@@ -4,7 +4,13 @@ use super::{
     panels::backdrop,
     widgets::{Does, Icon, Ink, QUIET, SOFT, Tone, WARM, button},
 };
-use crate::{Panel, game::Act, look::IVORY, settings::Prefs, sound::Sound};
+use crate::{
+    Panel,
+    game::Act,
+    look::IVORY,
+    settings::{Prefs, Sizes},
+    sound::Sound,
+};
 use bevy::{
     picking::hover::Hovered,
     prelude::*,
@@ -36,6 +42,8 @@ enum Kind {
         get: fn(&Settings) -> usize,
         set: fn(&mut Settings, usize),
     },
+    /// Resolutions of this monitor, and its own one.
+    Size,
     Percent {
         from: u32,
         step: u32,
@@ -123,19 +131,24 @@ static SCREEN: &[Row] = &[
         },
     },
     Row {
-        label: "Режим",
+        label: "Режим экрана",
         note: "F11",
         kind: Kind::Choice {
-            names: &["В окне", "Во весь экран"],
+            names: &["В окне", "Без рамки", "Полный экран"],
             get: |s| s.video.mode as usize,
             set: |s, v| {
-                s.video.mode = if v == 0 {
-                    ScreenMode::Windowed
-                } else {
-                    ScreenMode::Borderless
+                s.video.mode = match v {
+                    0 => ScreenMode::Windowed,
+                    1 => ScreenMode::Borderless,
+                    _ => ScreenMode::Fullscreen,
                 }
             },
         },
+    },
+    Row {
+        label: "Разрешение",
+        note: "",
+        kind: Kind::Size,
     },
     switch!("Вертикальная синхронизация", "кадры не рвутся", video.vsync),
     Row {
@@ -414,7 +427,7 @@ fn spawn_row(parent: &mut ChildSpawnerCommands, paint: &Paint, row: &'static Row
                 }
             });
             match row.kind {
-                Kind::Choice { .. } => {
+                Kind::Choice { .. } | Kind::Size => {
                     let arrow = |p: &mut ChildSpawnerCommands, icon: Icon, by: i32| {
                         p.spawn((
                             Node {
@@ -518,13 +531,16 @@ pub fn refresh(
 ) {
     let percent_of = |row: &Row| match &row.kind {
         Kind::Percent { get, .. } => get(&prefs.0),
-        Kind::Choice { .. } => 0,
+        Kind::Choice { .. } | Kind::Size => 0,
     };
     for (mut text, value) in &mut values {
         let now = match &value.0.kind {
             Kind::Choice { names, get, .. } => names
                 .get(get(&prefs.0))
                 .map_or("Своё".into(), |n| (*n).to_owned()),
+            Kind::Size => prefs.video.size.map_or("Как у экрана".into(), |[w, h]| {
+                format!("{w} × {h}")
+            }),
             Kind::Percent { .. } => format!("{} %", percent_of(value.0)),
         };
         if text.0 != now {
@@ -559,9 +575,23 @@ pub fn activate(
     steps: Query<&Step>,
     tabs: Query<&Opens>,
     mut tab: ResMut<Tab>,
+    sizes: Res<Sizes>,
     mut prefs: ResMut<Prefs>,
     mut sounds: MessageWriter<Sound>,
 ) {
+    if let Ok(Step(row, by)) = steps.get(press.entity)
+        && matches!(row.kind, Kind::Size)
+    {
+        // the monitor's own size stands first, then all others from big to small
+        let count = sizes.0.len() as i32 + 1;
+        let now = prefs.video.size.and_then(|s| {
+            let same = |x: &UVec2| x.to_array() == s;
+            sizes.0.iter().position(same)
+        });
+        let next = (now.map_or(0, |i| i as i32 + 1) + by).rem_euclid(count);
+        prefs.video.size = (next > 0).then(|| sizes.0[next as usize - 1].to_array());
+        sounds.write(Sound::Click);
+    }
     if let Ok(Step(row, by)) = steps.get(press.entity)
         && let Kind::Choice { names, get, set } = &row.kind
     {

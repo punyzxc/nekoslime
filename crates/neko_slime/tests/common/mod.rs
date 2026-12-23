@@ -43,7 +43,6 @@ pub const TABLE: [(f32, f32); 8] = [
     (-3.35, -1.60),
     (3.60, 2.85),
 ];
-pub const CLOTH: f32 = -0.14;
 
 /// The orientation `quarters` turns clockwise from the first one.
 pub fn turned(cat: usize, quarters: i32) -> Figure {

@@ -191,7 +191,16 @@ pub fn grab_and_carry(
             sounds.write(Sound::Lift);
         }
         if grip.lifted {
-            for _ in 0..turns {
+            // a cat of one cell is the same from all sides, it only shivers
+            if turns > 0 && cats.figure_of(cat).cells() == 1 {
+                cats.herd.press(cat, 0);
+                sounds.write(Sound::Press);
+            }
+            for _ in 0..if cats.figure_of(cat).cells() == 1 {
+                0
+            } else {
+                turns
+            } {
                 cats.turn_to(cat, (cats.turn_of(cat) + 1) % 4);
                 sounds.write(Sound::Turn);
             }
@@ -315,7 +324,7 @@ pub fn keys(
     if keys.just_pressed(KeyCode::F11) || (alt && keys.just_pressed(KeyCode::Enter)) {
         prefs.video.mode = match prefs.video.mode {
             ScreenMode::Windowed => ScreenMode::Borderless,
-            ScreenMode::Borderless => ScreenMode::Windowed,
+            ScreenMode::Borderless | ScreenMode::Fullscreen => ScreenMode::Windowed,
         };
     }
     // while a name is written, all other keys belong to it

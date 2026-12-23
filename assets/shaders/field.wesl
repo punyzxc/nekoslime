@@ -109,11 +109,20 @@ fn round_cone(p: vec3<f32>, a: vec3<f32>, b: vec3<f32>, r1: f32, r2: f32) -> f32
 struct Ear { a: vec3<f32>, b: vec3<f32>, r1: f32, r2: f32 }
 @if(LOAF)
 fn ear_of(id: u32, side: f32, top: f32) -> Ear { let e = pieces[id].ears[0]; let t = pieces[id].ears[1]; return Ear(vec3(e.x, e.z, e.w), t.xyz, e.y, t.w); }
+// While the cat turns, its ears melt into the head and grow again: 1 = whole, 0 = gone.
+fn ears_out(id: u32) -> f32 { return smoothstep(0.62, 0.16, abs(pieces[id].face.x)); }
 @if(!LOAF)
-fn ear_of(id: u32, side: f32, top: f32) -> Ear {
+fn ear_at(id: u32, side: f32, top: f32) -> Ear {
     let e = pieces[id].ears[0]; let t = pieces[id].ears[select(2u, 1u, side > 0.0)];
     let k = clamp((t.y - 0.46) / 0.19, 0.0, 1.15) * top;
     return Ear(vec3(e.x, 0.46, -0.205) + vec3(0.030, -0.06, -0.095) * top, t.xyz + vec3(0.045, -0.195, -0.140) * k, e.y, t.w);
+}
+@if(LOAF)
+fn ear_at(id: u32, side: f32, top: f32) -> Ear { return ear_of(id, side, top); }
+@if(!LOAF)
+fn ear_of(id: u32, side: f32, top: f32) -> Ear {
+    let ear = ear_at(id, side, top); let g = ears_out(id); let deep = vec3(-0.06, -0.20, 0.09) * (1.0 - g);
+    return Ear(ear.a + deep, mix(ear.a, ear.b, 0.25 + 0.75 * g) + deep, ear.r1, ear.r2);
 }
 @if(LOAF)
 fn slime_sd(id: u32, p: vec3<f32>) -> f32 {

@@ -213,6 +213,8 @@ enum Step {
     Bench(f32),
     Expect(String, String),
     Size(u32, u32),
+    /// The game goes so many times faster; the robot itself does not.
+    Pace(f32),
     Quit,
 }
 
@@ -320,6 +322,7 @@ impl Robot {
                     let (w, h) = value.split_once('x').ok_or(format!("{part}: WxH"))?;
                     steps.push_back(Step::Size(number(w)? as u32, number(h)? as u32));
                 }
+                "pace" => steps.push_back(Step::Pace(number(value)?)),
                 "quit" => steps.push_back(Step::Quit),
                 _ => return Err(format!("the robot does not know `{part}`")),
             }
@@ -348,7 +351,7 @@ fn note(file: &std::path::Path, line: &str) {
 
 fn robot(
     mut commands: Commands,
-    time: Res<Time<Real>>,
+    (time, mut game_time): (Res<Time<Real>>, ResMut<Time<Virtual>>),
     screen: Res<State<Screen>>,
     options: Res<Options>,
     mut robot: ResMut<Robot>,
@@ -532,6 +535,18 @@ fn robot(
                         .find(|c| c.id == index)
                         .map_or("?".into(), |c| game.profile.name_of(c).to_owned()),
                     "rest" => cats.at_rest().to_string(),
+                    "live" => format!(
+                        "{:.3?}",
+                        cats.herd
+                            .bodies
+                            .iter()
+                            .map(|b| b.nodes.iter().map(|n| n.live).fold(0., f32::max))
+                            .collect::<Vec<_>>()
+                    ),
+                    "flying" => (0..cats.len())
+                        .filter(|c| cats.herd.busy(*c))
+                        .count()
+                        .to_string(),
                     _ => "?".into(),
                 };
                 if now == *want {
@@ -545,6 +560,10 @@ fn robot(
             }
             Step::Size(w, h) => {
                 window.resolution.set_physical_resolution(*w, *h);
+                true
+            }
+            Step::Pace(speed) => {
+                game_time.set_relative_speed(*speed);
                 true
             }
             Step::Quit => {

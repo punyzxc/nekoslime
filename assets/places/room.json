@@ -1,8 +1,8 @@
 {
   "model": "room.glb",
-  "camera": { "at": [-0.68, 0.84, 0], "pitch": 5, "lens": 30, "distance": 5.2, "aspect": 1.7, "near": 0.45, "aperture": 0.45 },
+  "camera": { "at": [-0.68, 0.84, 0], "pitch": 5, "lens": 30, "distance": 5.2, "aspect": 1.7, "near": 0.45, "aperture": 0.8 },
   "shots": {
-    "cats": { "at": [-0.70, 0.66, 0], "pitch": 6, "lens": 30, "distance": 4.7, "aspect": 1.7, "near": 0.45, "aperture": 0.45 }
+    "cats": { "at": [-0.70, 0.66, 0], "pitch": 6, "lens": 30, "distance": 4.7, "aspect": 1.7, "near": 0.45, "aperture": 0.8 }
   },
   "sway": { "vine": 0.035, "near": 0.022 },
   "foliage": ["near"],

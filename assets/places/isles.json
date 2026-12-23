@@ -1,6 +1,6 @@
 {
   "model": "isles.glb",
-  "camera": { "at": [0, 0.42, 0], "pitch": 12, "lens": 30, "distance": 8.4, "aspect": 1.7, "near": 0.2, "aperture": 1.3 },
+  "camera": { "at": [0, 0.42, 0], "pitch": 12, "lens": 30, "distance": 8.4, "aspect": 1.7, "near": 0.2, "aperture": 2.6 },
   "float": { "home_": 0.03, "forest_": 0.05, "beacon_": 0.06, "garden_": 0.055, "cloud": 0.035, "trail": 0.03 },
   "marks": { "smoke": [0.316, 1.60, -0.51], "forest": [4.62, 0.40, -3.8], "beacon": [2.45, 1.50, -8.0], "garden": [-1.9, 1.50, -9.0] },
   "materials": {

@@ -6,7 +6,7 @@ import bevy_pbr::render::{
     mesh_functions,
     view_transformations::position_world_to_clip,
 };
-import super::field::{pieces, field_grad, ear_of, body_sd, slime_sd, sigma_of, escape, smin, KEY_DIR, WIN_DIR, HEAD};
+import super::field::{pieces, field_grad, ear_of, ear_at, ears_out, body_sd, slime_sd, sigma_of, escape, smin, KEY_DIR, WIN_DIR, HEAD};
 
 const GLOW: f32 = 0.66;   // own haze: keep it low, the body is clear
 const SEE: f32 = 2.10;   // what is seen through the body
@@ -44,13 +44,19 @@ fn deform(id: u32, v: vec3<f32>) -> vec3<f32> { // the way back from `into`
     let g = x.z * (1.0 + (1.0 - n.w) * pieces[id].rest[0].w * (0.55 - k)); let u = vec3(v.x * g + x.x * k * k, v.y * n.w, v.z * g + x.y * k * k);
     return n.xyz + vec3(u.x * cos(a) - u.y * sin(a), u.x * sin(a) + u.y * cos(a), u.z);
 }
+// A turning cat goes round as a whole, never more than an eighth of a turn away from the mesh it wears. Only the tips of the ears stay upright.
+@if(!LOAF)
+fn spin_at(id: u32, v: vec3<f32>) -> f32 {
+    let away = length(v.xz - pieces[id].rest[HEAD].xz);
+    return pieces[id].face.x * (1.0 - smoothstep(0.64, 0.76, v.y) * smoothstep(0.62, 0.46, away));
+}
+@if(LOAF)
+fn spin_at(id: u32, v: vec3<f32>) -> f32 { return 0.0; }
 @if(!LOAF)
 fn deform(id: u32, v: vec3<f32>) -> vec3<f32> {
     let n = u32(pieces[id].info.x);
     let h = clamp(v.y / 0.70, 0.0, 1.3);
-    // while the cat turns in the hand its body swings round, but the ears and the face stay upright
-    let away = length(v.xz - pieces[id].rest[HEAD].xz);
-    let spin = pieces[id].face.x * (1.0 - smoothstep(0.62, 0.34, away) * smoothstep(0.12, 0.34, v.y));
+    let spin = spin_at(id, v);
     let cs = cos(spin); let sn = sin(spin);
     var acc = vec3(0.0); var wsum = 0.0;
     for (var i = 0u; i < n; i++) {
@@ -63,6 +69,10 @@ fn deform(id: u32, v: vec3<f32>) -> vec3<f32> {
     }
     return acc / wsum;
 }
+@if(LOAF)
+fn ears_seen(id: u32) -> f32 { return 1.0; }
+@if(!LOAF)
+fn ears_seen(id: u32) -> f32 { return ears_out(id); }
 fn hash3(n: f32) -> vec3<f32> { return fract(sin(vec3(n, n + 1.7, n + 4.1) * 12.9898) * 43758.5453); }
 fn n3(p: vec3<f32>) -> f32 { return (sin(p.x * 1.7 + sin(p.y * 2.3 + p.z)) + sin(p.y * 1.9 + sin(p.z * 2.1 + p.x)) + sin(p.z * 1.6 + sin(p.x * 2.6 + p.y))) / 3.0; }
 
@@ -74,12 +84,13 @@ fn vertex(v_in: Vertex) -> VertexOutput {
     // The mesh only supplies topology: every vertex is pulled onto the live field, so silhouette, normals and thickness always agree.
     let hd = pieces[id].rest[HEAD].xyz; let at = v.position * size_of(id);
     var src = at - hd; let sx = select(-1.0, 1.0, src.x >= 0.0); src.x = abs(src.x);
-    let e0 = ear_of(id, sx, 0.0); let e1 = ear_of(id, sx, pieces[id].face.w);
+    let e0 = ear_at(id, sx, 0.0); let e1 = ear_at(id, sx, pieces[id].face.w);
     let ax = e0.b - e0.a; let along = dot(src - e0.a, ax) / dot(ax, ax); let foot = e0.a + ax * clamp(along, 0.0, 1.0);
     let w = smoothstep(0.05, 0.75, along) * (1.0 - smoothstep(0.15, 0.21, length(src - foot) / size_of(id)));
-    src += (mix(e1.a, e1.b, clamp(along, 0.0, 1.2)) - (e0.a + ax * clamp(along, 0.0, 1.2))) * w; src.x *= sx;
+    src += (mix(e1.a, e1.b, clamp(along, 0.0, 1.2)) - (e0.a + ax * clamp(along, 0.0, 1.2))) * w; let melt = 1.0 - ears_seen(id);
+    src = mix(src, e1.a + (src - e1.a) * 0.55, melt * w); src.x *= sx; // the skin of a melted ear lies down on the head
     var p = deform(id, src + hd);
-    for (var i = 0; i < 2; i++) { let g = field_grad(id, p); p -= g.xyz * clamp(g.w, -0.08, 0.08) / max(dot(g.xyz, g.xyz), 0.15); }
+    for (var i = 0; i < select(2, 4, melt > 0.02); i++) { let g = field_grad(id, p); p -= g.xyz * clamp(g.w, -0.08, 0.08) / max(dot(g.xyz, g.xyz), 0.15); }
     out.world_position = vec4(p, 1.0);
     let vn = normalize(field_grad(id, p).xyz);
     out.world_normal = vn;
@@ -87,7 +98,8 @@ fn vertex(v_in: Vertex) -> VertexOutput {
     out.color = gather(id, p, normalize(vn + vv * max(0.06 - dot(vn, vv), 0.0)), vv); // back side: take the rim value
     out.position = position_world_to_clip(p);
     let h = pieces[id].rest[HEAD].xyz;
-    out.uv = at.xz - h.xz;
+    // the face looks at the player whatever the body does, so it is measured from the head in upright directions
+    let sp = spin_at(id, at); let u = at.xz - h.xz; out.uv = vec2(u.x * cos(sp) - u.y * sin(sp), u.x * sin(sp) + u.y * cos(sp));
     out.uv_b = vec2(at.y, 0.0);
 @if(VERTEX_OUTPUT_INSTANCE_INDEX)
     out.instance_index = v_in.instance_index;
@@ -269,11 +281,11 @@ fn fragment(in: VertexOutput, @builtin(front_facing) front: bool) -> FragmentOut
 
     // inner ears: warm pink under the skin
     let eq = vec3(abs(q.x), q.y, q.z);
-    let er = ear_of(id, q.x, 0.0); let ea = mix(er.a, er.b, 0.30) + vec3(0.0, 0.05, 0.08); let eb = mix(er.a, er.b, 0.92) + vec3(0.0, 0.02, 0.04);
+    let er = ear_at(id, q.x, 0.0); let ea = mix(er.a, er.b, 0.30) + vec3(0.0, 0.05, 0.08); let eb = mix(er.a, er.b, 0.92) + vec3(0.0, 0.02, 0.04);
     let et = clamp(dot(eq - ea, eb - ea) / dot(eb - ea, eb - ea), 0.0, 1.0);
     let ed = length((eq - ea - (eb - ea) * et) * vec3(1.0, 0.6, 0.6)) - mix(er.r1 * 0.50, er.r2 * 0.48, et);
     let ear = (1.0 - smoothstep(-0.012, 0.022, ed)) * smoothstep(0.05, 0.45, dot(normalize(in.world_normal), vec3(0.0, 0.42, 0.90))) * inner_ear(er.b.z);
-    body = mix(body, body * vec3(1.05, 0.62, 0.66) + vec3(0.16, 0.035, 0.045), ear * 0.75);
+    body = mix(body, body * vec3(1.05, 0.62, 0.66) + vec3(0.16, 0.035, 0.045), ear * 0.75 * ears_seen(id));
 
     // 6. face: pigment just under the skin, so highlights slide over it
     let f = face(q, id);

@@ -30,6 +30,9 @@ fn vn(p: vec2<f32>) -> f32 { // value noise from a small tiling texture: one fet
     return textureSampleLevel(noise, noise_s, (i + u + 0.5) / 256.0, 0.0).r;
 }
 fn fbm(p: vec2<f32>) -> f32 { return vn(p) * 0.55 + vn(p * 2.1 + 3.1) * 0.29 + vn(p * 4.3 + 7.7) * 0.16; }
+// Threads finer than a pixel would sparkle when the camera moves, so they fade into their middle tone.
+fn va(p: vec2<f32>) -> f32 { let w = fwidth(p); return mix(vn(p), 0.5, smoothstep(0.35, 0.95, max(w.x, w.y))); }
+fn fba(p: vec2<f32>) -> f32 { return va(p) * 0.55 + va(p * 2.1 + 3.1) * 0.29 + va(p * 4.3 + 7.7) * 0.16; }
 fn fold_h(u: vec2<f32>) -> f32 { // soft creases of a cloth that was thrown on the table, flat under the box
     let w = u + vec2(vn(u * 0.35 + 2.0), vn(u * 0.35 + 9.0)) * 2.4;
     let a = (vn(vec2(dot(w, vec2(0.30, 0.22)), dot(w, vec2(-0.05, 0.08)))) - 0.5) * 5.0; let b = (vn(vec2(dot(w, vec2(-0.20, 0.42)), dot(w, vec2(0.09, 0.05))) + 5.0) - 0.5) * 5.0;
@@ -96,10 +99,11 @@ fn fragment(in: VertexOutput, @builtin(front_facing) front: bool) -> FragmentOut
         let u = in.uv + vec2(0.0, 1.3); let s = u * 0.62; // the pattern hangs over the edge together with the cloth
         let f = abs(fract(s) - 0.5);
         let band = smoothstep(vec2(0.262), vec2(0.238), f);
-        let thin = smoothstep(vec2(0.014), vec2(0.007), abs(f - 0.31)) + 0.6 * smoothstep(vec2(0.012), vec2(0.006), f);
+        let px = fwidth(s); // a thin thread is never thinner than a pixel, it only gets paler
+        let thin = smoothstep(vec2(0.014) + px, vec2(0.007), abs(f - 0.31)) * 0.010 / (0.010 + px * 0.5) + 0.6 * smoothstep(vec2(0.012) + px, vec2(0.006), f);
         let fh = fold_h(u); let fe = 0.12;
         let fold = vec2(fh - fold_h(u + vec2(fe, 0.0)), fh - fold_h(u + vec2(0.0, fe))) / fe;
-        let slub = fbm(u * vec2(3.0, 60.0)) + fbm(u * vec2(60.0, 3.0));
+        let slub = fba(u * vec2(3.0, 60.0)) + fba(u * vec2(60.0, 3.0));
         c = mix(surf.a.rgb, surf.b.rgb, clamp((thin.x + thin.y) * 0.17, 0.0, 1.0));
         c *= (0.58 + 0.42 * slub) * (1.0 - 0.21 * (band.x + band.y)); rough = 0.96;
         N = normalize(N + vec3(fold.x, 0.0, fold.y) * 0.60);

@@ -1,10 +1,11 @@
 //! Applies the settings to the running game. Every switch in the menu ends up here.
 use crate::{
+    Screen,
     hand::{Attention, Mouse},
     look,
     materials::Glass,
     scene::{AirLayer, KeyLight, Leaf, MainCamera, Picture},
-    start::Store,
+    start::{Options, Store},
 };
 use bevy::{
     core_pipeline::prepass::DepthPrepass,
@@ -15,7 +16,10 @@ use bevy::{
         dof::{DepthOfField, DepthOfFieldMode},
     },
     prelude::*,
-    window::{PresentMode, PrimaryWindow, WindowMode},
+    window::{
+        Monitor, OnMonitor, PresentMode, PrimaryMonitor, PrimaryWindow, VideoModeSelection,
+        WindowMode,
+    },
 };
 use bevy_framepace::{FramepaceSettings, Limiter};
 use neko_storage::{self as storage, ScreenMode, Settings, Shadows};
@@ -33,15 +37,53 @@ const REST_AFTER: f32 = 20.;
 const REST_FPS: u32 = 60;
 const BACKGROUND_FPS: u32 = 30;
 
-pub fn apply_to_window(prefs: Res<Prefs>, mut window: Single<&mut Window, With<PrimaryWindow>>) {
-    let v = &prefs.video;
-    let mode = match v.mode {
-        ScreenMode::Windowed => WindowMode::Windowed,
-        ScreenMode::Borderless => WindowMode::BorderlessFullscreen(MonitorSelection::Current),
+/// The monitor that the game is on, or at least the main one.
+fn monitor<'a>(
+    window: Option<&OnMonitor>,
+    monitors: &'a Query<(Entity, &Monitor, Has<PrimaryMonitor>)>,
+) -> Option<&'a Monitor> {
+    let here = window.and_then(|w| monitors.iter().find(|(e, ..)| *e == w.0));
+    here.or_else(|| monitors.iter().find(|(.., main)| *main))
+        .or_else(|| monitors.iter().next())
+        .map(|(_, m, _)| m)
+}
+
+/// Resolutions that make sense on this monitor, the biggest first.
+#[derive(Resource, Default, PartialEq)]
+pub struct Sizes(pub Vec<UVec2>);
+
+pub fn list_sizes(
+    window: Single<Option<&OnMonitor>, With<PrimaryWindow>>,
+    monitors: Query<(Entity, &Monitor, Has<PrimaryMonitor>)>,
+    mut sizes: ResMut<Sizes>,
+) {
+    let Some(monitor) = monitor(*window, &monitors) else {
+        return;
     };
-    if window.mode != mode {
-        window.mode = mode;
-    }
+    let whole = monitor.physical_size();
+    let wide = whole.x as f32 / whole.y.max(1) as f32;
+    let modes = monitor.video_modes.iter().map(|m| m.physical_size);
+    let common = [720, 900, 1080, 1440, 2160].map(|h| UVec2::new((h as f32 * wide) as u32, h));
+    let mut all: Vec<_> = modes
+        .chain(common)
+        .filter(|s| s.y >= 720 && s.cmple(whole).all())
+        // the others would stretch the picture
+        .filter(|s| (s.x as f32 / s.y as f32 - wide).abs() < 0.02)
+        .collect();
+    all.sort_unstable_by_key(|s| std::cmp::Reverse((s.y, s.x)));
+    all.dedup_by_key(|s| s.y);
+    sizes.set_if_neq(Sizes(all));
+}
+
+pub fn apply_to_window(
+    prefs: Res<Prefs>,
+    options: Res<Options>,
+    window: Single<(&mut Window, Option<&OnMonitor>), With<PrimaryWindow>>,
+    monitors: Query<(Entity, &Monitor, Has<PrimaryMonitor>)>,
+    mut last: Local<Option<(ScreenMode, Option<[u32; 2]>)>>,
+) {
+    let v = &prefs.video;
+    let (mut window, on) = window.into_inner();
     let present = if v.vsync {
         PresentMode::AutoVsync
     } else {
@@ -50,7 +92,73 @@ pub fn apply_to_window(prefs: Res<Prefs>, mut window: Single<&mut Window, With<P
     if window.present_mode != present {
         window.present_mode = present;
     }
+    let Some(monitor) = monitor(on, &monitors) else {
+        return;
+    };
+    let whole = monitor.physical_size();
+    if last.replace((v.mode, v.size)) == Some((v.mode, v.size)) {
+        return;
+    }
+    let mode = match v.mode {
+        ScreenMode::Windowed => WindowMode::Windowed,
+        ScreenMode::Borderless => WindowMode::BorderlessFullscreen(MonitorSelection::Current),
+        ScreenMode::Fullscreen => {
+            let size = v.size.map_or(whole, UVec2::from);
+            let best = monitor
+                .video_modes
+                .iter()
+                .filter(|m| m.physical_size == size)
+                .max_by_key(|m| (m.bit_depth, m.refresh_rate_millihertz));
+            let mode = best.map_or(VideoModeSelection::Current, |m| {
+                VideoModeSelection::Specific(*m)
+            });
+            WindowMode::Fullscreen(MonitorSelection::Current, mode)
+        }
+    };
+    if window.mode != mode {
+        window.mode = mode;
+    }
+    // a test sets the size of its window itself
+    if v.mode == ScreenMode::Windowed && options.size.is_none() {
+        let comfortable = (whole.as_vec2() * 0.80).as_uvec2();
+        let size = v.size.map_or(comfortable, UVec2::from).min(whole);
+        window.resolution.set_physical_resolution(size.x, size.y);
+        window.position = WindowPosition::Centered(MonitorSelection::Current);
+    }
 }
+
+/// Things far away are soft in the rooms where one looks around. Over the table everything is sharp: there one plays.
+pub fn focus(
+    mut commands: Commands,
+    prefs: Res<Prefs>,
+    screen: Res<State<Screen>>,
+    warming: Res<Warming>,
+    camera: Single<(Entity, Has<DepthOfField>), With<MainCamera>>,
+) {
+    let here = match screen.get() {
+        Screen::Loading => warming.0,
+        Screen::Play => false,
+        Screen::Home | Screen::Cats | Screen::Map => true,
+    };
+    let want = here && prefs.video.depth_of_field;
+    let (camera, has) = *camera;
+    if want && !has {
+        commands.entity(camera).insert(DepthOfField {
+            mode: DepthOfFieldMode::Gaussian,
+            focal_distance: 12.,
+            aperture_f_stops: look::APERTURE,
+            ..default()
+        });
+    } else if !want && has {
+        commands
+            .entity(camera)
+            .remove::<(DepthOfField, DepthPrepass)>();
+    }
+}
+
+/// While the game loads, the card gets shaders for both ways to look: first the sharp one, then the soft one.
+#[derive(Resource, Default)]
+pub struct Warming(pub bool);
 
 pub fn apply_to_picture(
     mut commands: Commands,
@@ -79,16 +187,6 @@ pub fn apply_to_picture(
         });
     } else {
         camera.remove::<Bloom>();
-    }
-    if v.depth_of_field {
-        camera.insert(DepthOfField {
-            mode: DepthOfFieldMode::Gaussian,
-            focal_distance: 12.,
-            aperture_f_stops: look::APERTURE,
-            ..default()
-        });
-    } else {
-        camera.remove::<(DepthOfField, DepthPrepass)>();
     }
     for mut lamp in &mut lamps {
         lamp.shadow_maps_enabled = v.shadows != Shadows::Off;
@@ -119,7 +217,7 @@ pub fn fit_picture(
     mut images: ResMut<Assets<Image>>,
     mut glasses: ResMut<Assets<Glass>>,
     mut ui: ResMut<UiScale>,
-    mut last: Local<(UVec2, u32, bool, usize)>,
+    mut last: Local<(UVec2, u32, bool, usize, Option<[u32; 2]>)>,
 ) {
     let full = window.physical_size();
     if full.x < 16 || full.y < 16 {
@@ -130,12 +228,21 @@ pub fn fit_picture(
         prefs.video.render_scale,
         prefs.video.glass_blur,
         glasses.len(),
+        prefs
+            .video
+            .size
+            .filter(|_| prefs.video.mode == ScreenMode::Borderless),
     );
     if *last == now {
         return;
     }
     *last = now;
-    let size = (full.as_vec2() * prefs.video.render_scale as f32 / 100.)
+    // over the whole monitor a smaller resolution belongs to the scene alone, the interface stays sharp
+    let part = match (prefs.video.mode, prefs.video.size) {
+        (ScreenMode::Borderless, Some([_, h])) => (h as f32 / full.y as f32).min(1.),
+        _ => 1.,
+    };
+    let size = (full.as_vec2() * part * prefs.video.render_scale as f32 / 100.)
         .round()
         .as_uvec2();
     if let Some(mut im) = images.get_mut(&picture.target)
