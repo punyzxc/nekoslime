@@ -74,6 +74,7 @@ struct Seat {
     color_goal: Vec4,
     eyes: [f32; 2],
     mouth: f32,
+    mark: f32,
     trim: Vec4,
 }
 
@@ -86,6 +87,7 @@ impl Seat {
         // light goes a shorter way through a small body
         self.color_goal.w *= DENSE[i] / size.max(0.5);
         let f = &cat.face;
+        self.mark = f32::from(f.mark);
         self.eyes = if awake {
             f.eyes.map(f32::from)
         } else {
@@ -183,6 +185,7 @@ impl Pals {
             color_goal: Vec4::ONE,
             eyes: [2.; 2],
             mouth: 0.,
+            mark: 0.,
             trim: Vec4::ONE,
         });
         let bodies = [low, low + SEAT].into_iter().enumerate();
@@ -239,7 +242,7 @@ impl Pals {
                 lamp.0.lerp(window.0, self.day),
                 lamp.1.lerp(window.1, self.day),
             );
-            piece.look = Vec4::new(seat.eyes[0], seat.eyes[1], seat.mouth, 0.);
+            piece.look = Vec4::new(seat.eyes[0], seat.eyes[1], seat.mouth, seat.mark);
             piece.trim = seat.trim.truncate().extend(piece.trim.w);
             let lean = if i == 0 { 0. } else { LEAN };
             piece.tilt(lean + 0.012 * (t * 0.7 + i as f32).sin());

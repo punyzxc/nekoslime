@@ -4,14 +4,13 @@ use super::{
         CUSTARD, Chosen, Hue, Icon, Ink, Paint, Slap, TOMATO, button, cat_sticker, column, page,
         printed, row, shade, sheets, space, sticker,
     },
-    toast::Toast,
     widgets::{Does, First, LEFT, corner, wide},
 };
 use crate::{
     Panel,
     atlas::{Atlas, Eye, Over},
     collection::Gallery,
-    folk::mascots,
+    folk::{Folk, mascots},
     game::{Act, Game, Library},
     materials::Stuck,
     scene::MainCamera,
@@ -71,18 +70,7 @@ fn over_all() -> Node {
     }
 }
 
-pub fn open(
-    mut commands: Commands,
-    paint: Res<Paint>,
-    library: Res<Library>,
-    mut toasts: MessageWriter<Toast>,
-    mut told: Local<bool>,
-) {
-    // once in an evening is enough
-    if !std::mem::replace(&mut *told, true) {
-        let hint = "Потяни мышью, чтобы осмотреться. Колесо приближает";
-        toasts.write(Toast::new(hint));
-    }
+pub fn open(mut commands: Commands, paint: Res<Paint>, library: Res<Library>) {
     commands
         .spawn((Map, TabGroup::new(0), over_all(), Pickable::IGNORE))
         .with_children(|p| {
@@ -278,7 +266,7 @@ pub struct Written {
 pub fn tell(
     mut commands: Commands,
     (paint, library, game): (Res<Paint>, Res<Library>, Res<Game>),
-    (atlas, gallery): (Res<Atlas>, Res<Gallery>),
+    (atlas, gallery, folk): (Res<Atlas>, Res<Gallery>, Res<Folk>),
     mut stuck: ResMut<Assets<Stuck>>,
     keys: Res<ButtonInput<KeyCode>>,
     mut focus: ResMut<InputFocus>,
@@ -304,7 +292,9 @@ pub fn tell(
         return;
     }
     let isle = &atlas.isles[atlas.near];
-    let level = atlas.level();
+    let open = |l: usize| game.is_open(&library, l);
+    let awake = atlas.awake(atlas.near, open);
+    let level = atlas.level().filter(|_| awake);
     // Enter always means the big button of the card
     for (e, main, mut does, mut node) in &mut mains {
         let act = match (atlas.at, level) {
@@ -348,7 +338,7 @@ pub fn tell(
     };
     let all: Vec<_> = atlas.isles.iter().flat_map(|i| i.levels.clone()).collect();
     let (head, count) = if atlas.at.is_some() {
-        (name, isle.levels.clone())
+        (name, if awake { isle.levels.clone() } else { vec![] })
     } else {
         ("Все острова", all)
     };
@@ -402,7 +392,14 @@ pub fn tell(
                     }
                 });
                 p.spawn(column(5.)).with_children(|p| {
-                    let head = format!("Уровень {number}");
+                    // tells what the cats on the cushions mean
+                    let lives = folk
+                        .who(level)
+                        .map(|c| game.profile.name_of(&library.cats[c]));
+                    let head = match lives {
+                        Some(name) => format!("Уровень {number} · здесь живёт {name}"),
+                        None => format!("Уровень {number} · подушка ждёт котика"),
+                    };
                     p.spawn(paint.text(&head, 20., Hue::Soft));
                     p.spawn(paint.bold(&library.levels[level].name, 30., Hue::Word));
                     paint.paws(p, progress.stars, 21., TOMATO, Hue::Word);
@@ -412,15 +409,20 @@ pub fn tell(
                 place(p, &mut |p| {
                     p.spawn(paint.icon(icon_of(sign), 68., Hue::Word));
                 });
-                let words = match (isle.levels.len(), at) {
-                    (0, None) => "ещё спит".to_owned(),
-                    (0, _) => "Котики приедут сюда позже".to_owned(),
-                    (n, _) => format!("{n} уровней"),
+                let words = match (isle.levels.first(), at) {
+                    (None, None) => "ещё спит".to_owned(),
+                    (None, _) => "Котики приедут сюда позже".to_owned(),
+                    (Some(_), _) if awake => levels_in_words(isle.levels.len()),
+                    (Some(first), _) => {
+                        // two levels are always open, so the first one here opens a little earlier
+                        let left = (first - 1).saturating_sub(now.solved);
+                        format!("Проснётся через {}", levels_in_words(left))
+                    }
                 };
                 p.spawn(column(6.)).with_children(|p| {
                     p.spawn(paint.bold(name, 30., Hue::Word));
                     p.spawn(row(8.)).with_children(|p| {
-                        if isle.levels.is_empty() {
+                        if !awake {
                             p.spawn(paint.icon(Icon::Moon, 20., Hue::Soft));
                         }
                         p.spawn(paint.text(&words, 21., Hue::Soft));
@@ -432,6 +434,17 @@ pub fn tell(
             p.spawn(space());
         });
     *written = Some(now);
+}
+
+/// «1 уровень», «3 уровня», «12 уровней».
+fn levels_in_words(n: usize) -> String {
+    let word = match (n % 10, n % 100) {
+        (_, 11..=14) => "уровней",
+        (1, _) => "уровень",
+        (2..=4, _) => "уровня",
+        _ => "уровней",
+    };
+    format!("{n} {word}")
 }
 
 /// The square under a big number.
@@ -541,7 +554,7 @@ pub fn pin(
 /// An island that is pointed at or chosen from above tells its name.
 pub fn name_isles(
     mut commands: Commands,
-    (paint, library, atlas): (Res<Paint>, Res<Library>, Res<Atlas>),
+    (paint, library, atlas, game): (Res<Paint>, Res<Library>, Res<Atlas>, Res<Game>),
     panel: Res<State<Panel>>,
     camera: Single<(&Camera, &Transform), With<MainCamera>>,
     root: Single<Entity, With<Pins>>,
@@ -620,7 +633,7 @@ pub fn name_isles(
             .with_children(|p| {
                 sheets(p, Hue::Paper, 24., 6.);
                 p.spawn(paint.bold(name, 28., Hue::Word));
-                if isle.levels.is_empty() {
+                if !atlas.awake(i, |l| game.is_open(&library, l)) {
                     let mut words = p.spawn(paint.text("ещё спит", 20., Hue::Soft));
                     words.insert(Ink(Hue::Soft, 1.));
                 }

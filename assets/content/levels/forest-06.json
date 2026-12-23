@@ -1,0 +1,17 @@
+{
+  "schema": 1,
+  "id": "forest-06",
+  "version": 1,
+  "name": "Светлячки",
+  "world": "forest",
+  "size": [4, 4],
+  "blocked": [[1, 0], [1, 1], [0, 2]],
+  "cats": [
+    { "cat": "firefly", "turn": 3, "wait": [-4.61, 0.50] },
+    { "cat": "berry", "turn": 2, "wait": [2.88, -1.38] },
+    { "cat": "rose", "turn": 3, "wait": [-4.19, 1.70] },
+    { "cat": "amber", "turn": 3, "wait": [4.54, -1.15] },
+    { "cat": "cloud", "turn": 0, "wait": [3.86, 0.95] },
+    { "cat": "peach", "turn": 1, "wait": [-3.11, -1.93] }
+  ]
+}

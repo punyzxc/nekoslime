@@ -1,0 +1,19 @@
+{
+  "schema": 1,
+  "id": "forest-01",
+  "version": 1,
+  "name": "Первый гриб",
+  "world": "forest",
+  "size": [4, 4],
+  "blocked": [[0, 2]],
+  "cats": [
+    { "cat": "firefly", "turn": 3, "wait": [4.20, 0.93] },
+    { "cat": "sage", "turn": 0, "wait": [4.66, -0.38] },
+    { "cat": "rain", "turn": 0, "wait": [-4.15, 1.87] },
+    { "cat": "mint", "turn": 1, "wait": [-2.90, 0.35] },
+    { "cat": "amber", "turn": 3, "wait": [-3.29, -1.85] },
+    { "cat": "berry", "turn": 0, "wait": [-2.89, 2.80] },
+    { "cat": "vanilla", "turn": 1, "wait": [4.12, 2.38] },
+    { "cat": "peach", "turn": 1, "wait": [2.92, -1.38] }
+  ]
+}

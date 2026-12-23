@@ -1,0 +1,16 @@
+{
+  "schema": 1,
+  "id": "forest-12",
+  "version": 1,
+  "name": "Сердце леса",
+  "world": "forest",
+  "size": [4, 4],
+  "blocked": [[3, 1]],
+  "cats": [
+    { "cat": "maple", "turn": 0, "wait": [-4.84, 0.54] },
+    { "cat": "bilberry", "turn": 0, "wait": [4.37, 0.45] },
+    { "cat": "firefly", "turn": 0, "wait": [-3.96, 2.76] },
+    { "cat": "caramel", "turn": 1, "wait": [3.11, -1.70] },
+    { "cat": "amber", "turn": 0, "wait": [-3.76, -2.07] }
+  ]
+}

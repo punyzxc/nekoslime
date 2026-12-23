@@ -1,0 +1,18 @@
+{
+  "world": "forest",
+  "seed": 20261224,
+  "levels": [
+    { "name": "Первый гриб", "blocked": 1, "cats": 8, "ways": [1000, 60000], "with": ["firefly"], "without": ["bilberry", "moss", "maple"] },
+    { "name": "Черничная кочка", "blocked": 1, "cats": 7, "ways": [100, 1500], "with": ["bilberry"], "without": ["moss", "maple"] },
+    { "name": "Мокрый мох", "blocked": 2, "cats": 7, "ways": [60, 900], "with": ["moss"], "without": ["maple"] },
+    { "name": "Два соседа", "blocked": 2, "cats": 6, "ways": [22, 60], "without": ["maple"] },
+    { "name": "Кленовый лист", "blocked": 1, "cats": 6, "ways": [10, 40], "with": ["maple"] },
+    { "name": "Светлячки", "blocked": 3, "cats": 6, "ways": [10, 26], "with": ["firefly"] },
+    { "name": "Шорох в папоротнике", "blocked": 2, "cats": 5, "ways": [6, 14] },
+    { "name": "Грибной дождь", "blocked": 4, "cats": 5, "ways": [5, 12], "with": ["bilberry"] },
+    { "name": "Тихий пень", "blocked": 3, "cats": 5, "ways": [4, 8], "with": ["maple"] },
+    { "name": "Туман на поляне", "blocked": 2, "cats": 5, "ways": [3, 5], "with": ["moss"] },
+    { "name": "Ведьмин круг", "blocked": 4, "cells": [[1, 1], [2, 1], [1, 2], [2, 2]], "cats": 4, "ways": [1, 8] },
+    { "name": "Сердце леса", "blocked": 1, "cats": 5, "ways": [1, 2], "with": ["maple", "bilberry"] }
+  ]
+}

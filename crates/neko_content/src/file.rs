@@ -2,11 +2,13 @@
 use crate::{CatDef, Chapter, Face, Guest, LevelDef, MAX_CATS, Sign, Thing, board};
 use neko_core::{Cell, Puzzle, Shape, Turn};
 use serde::Deserialize;
+use std::collections::BTreeMap;
 
 const SCHEMA: u32 = 1;
 /// Kinds of eyes and mouths the shader can draw.
 const EYES: u8 = 8;
 const MOUTHS: u8 = 6;
+const MARKS: u8 = 4;
 
 #[derive(Deserialize)]
 #[serde(deny_unknown_fields)]
@@ -42,6 +44,8 @@ struct FaceFile {
     spacing: f32,
     height: f32,
     size: f32,
+    #[serde(default)]
+    mark: u8,
 }
 
 #[derive(Deserialize)]
@@ -105,7 +109,8 @@ pub fn world(text: &str) -> Result<Vec<Chapter>, String> {
 #[serde(deny_unknown_fields)]
 struct TableFile {
     schema: u32,
-    things: Vec<ThingFile>,
+    /// By islands.
+    tables: BTreeMap<String, Vec<ThingFile>>,
 }
 
 #[derive(Deserialize)]
@@ -120,20 +125,25 @@ struct ThingFile {
     round: f32,
 }
 
-pub fn table(text: &str) -> Result<Vec<Thing>, String> {
+pub fn table(text: &str) -> Result<BTreeMap<String, Vec<Thing>>, String> {
     let file: TableFile = serde_json::from_str(text).map_err(|e| e.to_string())?;
     known_schema(file.schema)?;
-    file.things
+    let thing = |t: ThingFile| {
+        good_id(&t.id)?;
+        Ok(Thing {
+            id: t.id,
+            at: t.at,
+            size: t.size,
+            yaw: t.yaw,
+            round: t.round,
+        })
+    };
+    file.tables
         .into_iter()
-        .map(|t| {
-            good_id(&t.id)?;
-            Ok(Thing {
-                id: t.id,
-                at: t.at,
-                size: t.size,
-                yaw: t.yaw,
-                round: t.round,
-            })
+        .map(|(island, things)| {
+            good_id(&island)?;
+            let things: Result<_, String> = things.into_iter().map(thing).collect();
+            Ok((island, things?))
         })
         .collect()
 }
@@ -186,7 +196,7 @@ pub fn cats(text: &str) -> Result<Vec<CatDef>, String> {
         let placed = (0.10..=0.20).contains(&f.spacing)
             && (0.0..=0.06).contains(&f.height)
             && (0.8..=1.2).contains(&f.size);
-        if f.eyes.iter().any(|e| *e >= EYES) || f.mouth >= MOUTHS || !placed {
+        if f.eyes.iter().any(|e| *e >= EYES) || f.mouth >= MOUTHS || f.mark >= MARKS || !placed {
             return Err(fail("the face is out of range".into()));
         }
         let cells = c.cells.iter().map(|c| Cell::new(c[0], c[1])).collect();
@@ -207,6 +217,7 @@ pub fn cats(text: &str) -> Result<Vec<CatDef>, String> {
                 spacing: f.spacing,
                 height: f.height,
                 size: f.size,
+                mark: f.mark,
             },
             sleepy: c.sleepy,
             at_home: c.at_home,

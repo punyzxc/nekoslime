@@ -210,6 +210,11 @@ impl Atlas {
         self.isle()?.levels.get(self.stop).copied()
     }
 
+    /// Does anybody live on this island already? A closed one looks asleep.
+    pub fn awake(&self, isle: usize, open: impl Fn(usize) -> bool) -> bool {
+        self.isles[isle].levels.first().is_some_and(|l| open(*l))
+    }
+
     /// The camera has almost come where it was going.
     pub fn arrived(&self) -> bool {
         let goal = self.goal();
@@ -398,9 +403,16 @@ pub fn obey(
     for act in acts.read() {
         let atlas = &mut *atlas;
         let open = |level: usize| game.is_open(&library, level);
+        // the first level that waits, or simply the first one
+        let waits = |isle: &Isle| {
+            let mut all = isle.levels.iter();
+            let next = all.position(|l| open(*l) && !game.progress(&library, *l).solved);
+            next.unwrap_or(0)
+        };
         match *act {
             Act::Fly(isle) if atlas.at != Some(usize::from(isle)) => {
                 atlas.fly(usize::from(isle));
+                atlas.stop = atlas.isle().map_or(0, waits);
                 sounds.write(Sound::Lift);
             }
             Act::World if atlas.leave() => {
@@ -413,12 +425,13 @@ pub fn obey(
                     atlas.stop = stop;
                 }
             }
-            Act::Step(by) if atlas.at.is_none() || atlas.level().is_none() => {
+            Act::Step(by) if atlas.at.is_none_or(|i| !atlas.awake(i, open)) => {
                 // from island to island, round and round
                 let all = atlas.isles.len() as isize;
                 let next = (atlas.near as isize + isize::from(by)).rem_euclid(all) as usize;
                 if atlas.at.is_some() {
                     atlas.fly(next);
+                    atlas.stop = atlas.isle().map_or(0, waits);
                     sounds.write(Sound::Lift);
                 } else {
                     atlas.near = next;

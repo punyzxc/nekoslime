@@ -1,0 +1,16 @@
+{
+  "schema": 1,
+  "id": "forest-09",
+  "version": 1,
+  "name": "Тихий пень",
+  "world": "forest",
+  "size": [4, 4],
+  "blocked": [[3, 0], [3, 2], [2, 3]],
+  "cats": [
+    { "cat": "maple", "turn": 1, "wait": [3.90, -1.00] },
+    { "cat": "firefly", "turn": 2, "wait": [-3.20, -1.80] },
+    { "cat": "rain", "turn": 3, "wait": [2.89, 2.80] },
+    { "cat": "lavender", "turn": 0, "wait": [-4.47, 0.30] },
+    { "cat": "vanilla", "turn": 1, "wait": [-2.97, 2.91] }
+  ]
+}

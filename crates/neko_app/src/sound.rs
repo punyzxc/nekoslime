@@ -1,5 +1,5 @@
 //! Soft sounds of jelly and the quiet evening behind them.
-use crate::{hand::Attention, settings::Prefs, sky::Sky};
+use crate::{Screen, hand::Attention, settings::Prefs, sky::Sky};
 use bevy::{audio::Volume, prelude::*};
 use neko_slime::Dice;
 
@@ -157,7 +157,7 @@ pub fn play(
 pub fn evening(
     time: Res<Time<Real>>,
     prefs: Res<Prefs>,
-    sky: Res<Sky>,
+    (sky, screen): (Res<Sky>, Res<State<Screen>>),
     attention: Res<Attention>,
     mut sinks: Query<&mut AudioSink, With<Evening>>,
     mut now: Local<f32>,
@@ -166,8 +166,10 @@ pub fn evening(
     let goal = if quiet {
         0.
     } else {
-        // it rains only at night
-        loudness(prefs.audio.master) * loudness(prefs.audio.ambience) * (1. - sky.day())
+        // it rains only at night and only behind a window
+        let window = f32::from(u8::from(!(sky.leaves && *screen.get() == Screen::Play)));
+        let rain = window * (1. - sky.day());
+        loudness(prefs.audio.master) * loudness(prefs.audio.ambience) * rain
     };
     let next = *now + (goal - *now) * (time.delta_secs() * 2.5).min(1.);
     let next = if (next - goal).abs() < 0.001 {

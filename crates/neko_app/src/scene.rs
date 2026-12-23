@@ -7,6 +7,7 @@ use crate::{
     materials::*,
     props,
     sky::{Shine, Sky},
+    tables::Setting,
     view::View,
 };
 use bevy::{
@@ -37,6 +38,16 @@ pub struct Foliage {
     rotation: Quat,
     phase: f32,
     at: Vec3,
+}
+
+impl Foliage {
+    pub fn new(at: Transform, phase: f32) -> Self {
+        Self {
+            rotation: at.rotation,
+            phase,
+            at: at.translation,
+        }
+    }
 }
 /// Rays of the sun and the moon over the islands; the player may switch them off.
 #[derive(Component)]
@@ -178,13 +189,13 @@ pub fn build(
     textures: &Textures,
     sky: &Sky,
     cats: &Cats,
-    things: &[Thing],
+    (home, things): (&str, &[Thing]),
     meshes: &mut Assets<Mesh>,
     images: &mut Assets<Image>,
     surfaces: &mut Assets<SurfaceMaterial>,
     airs: &mut Assets<Air>,
     bakes: &mut Assets<LightBake>,
-) -> Cells {
+) -> (Cells, Surface) {
     let noise = &textures.noise;
     let mut light =
         Image::new_target_texture(LIGHT_MAP.0, LIGHT_MAP.1, TextureFormat::Rgba16Float, None);
@@ -192,22 +203,32 @@ pub fn build(
     let light = images.add(light);
     light_camera(commands, meshes, bakes, cats, &light);
 
+    let base = Surface {
+        pieces: cats.buffer.clone(),
+        look: SurfaceLook::default(),
+        wood_color: textures.wood_color.clone(),
+        wood_surface: textures.wood_surface.clone(),
+        noise: noise.clone(),
+        light,
+        sky: sky.buffer.clone(),
+    };
+    let home = Setting {
+        island: home.to_owned(),
+        leaves: false,
+    };
+    let stage = (home, Transform::default(), Visibility::Inherited);
+    let home = commands.spawn((stage, ChildOf(root))).id();
     let mut b = Builder {
         commands,
         meshes,
         surfaces,
-        base: Surface {
-            pieces: cats.buffer.clone(),
-            look: SurfaceLook::default(),
-            wood_color: textures.wood_color.clone(),
-            wood_surface: textures.wood_surface.clone(),
-            noise: noise.clone(),
-            light,
-            sky: sky.buffer.clone(),
-        },
+        base: base.clone(),
         root,
     };
-    let floor = table(&mut b);
+    let floor = wooden_box(&mut b);
+    // from here on everything belongs to the first island
+    b.root = home;
+    cloth(&mut b);
     let mug = desk_things(&mut b, things);
     lamp(&mut b);
     let bulbs = garland(&mut b);
@@ -222,12 +243,8 @@ pub fn build(
     commands.spawn((
         Mesh3d(quad.clone()),
         MeshMaterial3d(airs.add(air(0.))),
-        Transform::from_translation(mug + Vec3::new(0.05, 1.75, -0.35))
-            .with_rotation(Quat::from_rotation_x(-0.55))
-            .with_scale(Vec3::new(1.5, 2.1, 1.)),
-        NotShadowCaster,
-        AirLayer,
-        ChildOf(root),
+        steam(mug),
+        ChildOf(home),
     ));
     commands.spawn((
         Mesh3d(quad),
@@ -251,11 +268,22 @@ pub fn build(
             MeshMaterial3d(airs.add(air(3.))),
             NotShadowCaster,
             AirLayer,
-            ChildOf(root),
+            ChildOf(home),
         ));
     }
     lights(commands, root);
-    Cells(floor)
+    (Cells(floor), base)
+}
+
+/// Where the steam over a mug hangs.
+pub fn steam(mug: Vec3) -> impl Bundle {
+    (
+        Transform::from_translation(mug + Vec3::new(0.05, 1.75, -0.35))
+            .with_rotation(Quat::from_rotation_x(-0.55))
+            .with_scale(Vec3::new(1.5, 2.1, 1.)),
+        NotShadowCaster,
+        AirLayer,
+    )
 }
 
 /// The camera that visits every place, and the picture it draws.
@@ -351,8 +379,8 @@ fn light_camera(
     ));
 }
 
-/// The box and the cloth. Returns the material of the cells.
-fn table(b: &mut Builder) -> Handle<SurfaceMaterial> {
+/// The box. Returns the material of the cells.
+fn wooden_box(b: &mut Builder) -> Handle<SurfaceMaterial> {
     let floor = b.surface(
         Vec4::new(1., 2., 2., 0.),
         look::hue("tiles", look::TILES),
@@ -369,6 +397,11 @@ fn table(b: &mut Builder) -> Handle<SurfaceMaterial> {
         &rim,
         Transform::IDENTITY,
     );
+    floor
+}
+
+/// The plaid on the table and the dark room behind it.
+fn cloth(b: &mut Builder) {
     let cloth = b.surface(
         Vec4::new(2., 0., 0., 0.),
         look::hue("cloth", look::CLOTH_BASE),
@@ -379,7 +412,6 @@ fn table(b: &mut Builder) -> Handle<SurfaceMaterial> {
         &cloth,
         Transform::from_xyz(0., CLOTH, 1.3),
     );
-    // the dark room behind the table
     let room = b.surface(
         Vec4::new(6., look::num("dusk", 1.3), 1000., 1.),
         look::hue("room", look::ROOM),
@@ -390,7 +422,6 @@ fn table(b: &mut Builder) -> Handle<SurfaceMaterial> {
         &room,
         Transform::from_xyz(0., -5., 0.),
     );
-    floor
 }
 
 /// A mug of cocoa and two books, where `table.json` puts them. Returns where the mug stands.
@@ -644,11 +675,10 @@ fn foliage(b: &mut Builder) {
             Transform::from_translation(at).with_rotation(rotation),
         );
         b.commands.entity(leaf).insert((
-            Foliage {
-                rotation,
-                phase: i as f32 * 1.9,
-                at,
-            },
+            Foliage::new(
+                Transform::from_translation(at).with_rotation(rotation),
+                i as f32 * 1.9,
+            ),
             Leaf,
         ));
     }

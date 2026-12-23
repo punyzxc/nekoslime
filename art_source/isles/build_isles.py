@@ -77,31 +77,6 @@ class Island:
         return r * math.cos(a), r * math.sin(a)
 
 
-def join(name, objects):
-    bpy.ops.object.select_all(action="DESELECT")
-    for o in objects:
-        o.select_set(True)
-    bpy.context.view_layer.objects.active = objects[0]
-    bpy.ops.object.join()
-    objects[0].name = name
-    return objects[0]
-
-
-def placed(o, matrix):
-    """Turns and moves a thing that was built around the origin."""
-    o.matrix_world = matrix @ o.matrix_world
-    use(o)
-    bpy.ops.object.transform_apply(location=True, rotation=True, scale=True)
-    return o
-
-
-def lathe(name, line, mat, sides=28):
-    """A round thing from its outline of (radius, height), bottom to top."""
-    at, whole = follow(line, 0)
-    n = max(len(line) * 5, 14)
-    return grid(name, sides, n, lambda u, v: g(at(v * whole).x * math.cos(-2 * math.pi * u), at(v * whole).y, at(v * whole).x * math.sin(-2 * math.pi * u)), lambda u, v: (u, v), mat)
-
-
 # ---------------------------------------------------------------- things for islands
 def house(isle, x, z, yaw):
     """A cottage whose roof has two ears."""
@@ -431,15 +406,20 @@ def rock(isle, i, x, z, size, mat):
     fuse(f"{isle.name}_rock{i}", balls, 0.07 * size, mat, (0.12 * size, 3 / size), 2, 700)
 
 
-forest = Island("forest", (6.5, -0.25, -3.5), 1.62, 1.55, 5, ("forest_rock", "forest_moss"), 6400)
-for i, (x, z, tall) in enumerate([(-1.14, -0.22, 1.10), (-0.70, -0.86, 1.50), (0.15, -1.00, 1.90), (0.96, -0.70, 1.40), (1.24, 0.02, 0.95), (-1.26, 0.28, 0.72), (0.55, -0.30, 1.05), (-0.30, -0.28, 0.85), (0.98, 0.56, 0.62)]):
+forest = Island("forest", (7.0, -0.25, -3.6), 2.28, 2.10, 5, ("forest_rock", "forest_moss"), 12000)
+for i, (x, z, tall) in enumerate([(-1.62, -0.92, 1.25), (-0.98, -1.52, 1.75), (-0.10, -1.72, 2.15), (0.78, -1.58, 1.70), (1.52, -1.08, 1.35), (1.92, -0.32, 0.95), (-1.98, -0.12, 0.85), (0.34, -1.02, 1.10), (-0.52, -0.98, 0.92), (1.02, -0.74, 0.80)]):
     pine(forest, i, x, z, tall, "forest_tree" if i % 2 else "forest_tree_b", "forest_wood")
-spotted(forest, 0, -0.62, 0.52, 0.52, "forest_pale", "forest_warm", "forest_pale")
-spotted(forest, 1, -0.16, 0.86, 0.34, "forest_pale", "forest_warm", "forest_pale")
-spotted(forest, 2, 0.42, 0.62, 0.42, "forest_pale", "forest_warm", "forest_pale")
-rock(forest, 0, 0.16, 1.16, 0.20, "forest_rock")
-rock(forest, 1, -1.08, 0.72, 0.24, "forest_rock")
-flowers(forest, 30, ("forest_pale", "forest_warm"), [(-0.62, 0.52, 0.26), (-0.16, 0.86, 0.20), (0.42, 0.62, 0.24), (0.16, 1.16, 0.24), (-1.08, 0.72, 0.30), (0.98, 0.56, 0.24), (-1.26, 0.28, 0.2), (-1.14, -0.22, 0.28), (-0.70, -0.86, 0.36), (0.15, -1.00, 0.45), (0.96, -0.70, 0.34), (1.24, 0.02, 0.24), (0.55, -0.30, 0.26), (-0.30, -0.28, 0.22)])
+free = way(forest, [(1.02, 1.66), (0.0, 1.60), (-1.02, 1.56), (-1.68, 0.98), (-0.95, 0.70), (0.0, 0.78), (0.98, 0.72), (1.72, 0.44), (1.22, 0.02), (0.10, -0.06)], 12, "forest_path", "forest_wood", ("pad_c", "pad_b", "pad_a"), {11: (-0.46, -0.08)})
+spotted(forest, 0, -1.14, -0.26, 0.62, "forest_pale", "forest_warm", "forest_pale")
+spotted(forest, 1, -1.92, 0.78, 0.34, "forest_pale", "forest_warm", "forest_pale")
+spotted(forest, 2, 1.98, 0.98, 0.40, "forest_pale", "forest_warm", "forest_pale")
+spotted(forest, 3, 0.62, -0.42, 0.44, "forest_pale", "forest_warm", "forest_pale")
+rock(forest, 0, 0.42, 1.98, 0.17, "forest_rock")
+rock(forest, 1, -1.70, 1.42, 0.22, "forest_rock")
+lantern(forest, 0, -0.10, 1.22)
+lantern(forest, 1, -1.46, 0.34)
+lantern(forest, 2, 2.04, 0.10)
+flowers(forest, 70, ("forest_pale", "forest_warm"), [*free, (-1.14, -0.26, 0.32), (-1.92, 0.78, 0.2), (1.98, 0.98, 0.22), (0.62, -0.42, 0.24), (0.42, 1.98, 0.2), (-1.70, 1.42, 0.27), (-0.10, 1.22, 0.09), (-1.46, 0.34, 0.09), (2.04, 0.10, 0.09), (-1.62, -0.92, 0.32), (-0.98, -1.52, 0.42), (-0.10, -1.72, 0.50), (0.78, -1.58, 0.40), (1.52, -1.08, 0.34), (1.92, -0.32, 0.25), (-1.98, -0.12, 0.23), (0.34, -1.02, 0.28), (-0.52, -0.98, 0.24), (1.02, -0.74, 0.22)])
 
 beacon = Island("beacon", (1.9, -0.55, -9.6), 1.55, 1.60, 8, ("beacon_rock", "beacon_moss"), 6000)
 at = (0.10, -0.28)
@@ -505,8 +485,8 @@ def trail(name, a, b, high, count, mat):
     join(name, parts)
 
 
-trail("trail_a", (2.72, 0.02, -0.45), (4.75, -0.20, -2.65), 0.25, 9, "dots")
-trail("trail_b", (5.75, -0.20, -5.35), (3.55, -0.45, -8.55), 0.35, 11, "dots_far")
+trail("trail_a", (2.72, 0.02, -0.45), (4.55, -0.20, -2.55), 0.25, 8, "dots")
+trail("trail_b", (6.05, -0.20, -6.15), (3.60, -0.45, -8.65), 0.35, 10, "dots_far")
 trail("trail_c", (0.10, -0.45, -9.35), (-4.55, -0.05, -5.85), 0.45, 14, "dots_far")
 
 # ---------------------------------------------------------------- clouds
@@ -530,9 +510,9 @@ for i, (x, y, z, wide, tall, mat) in enumerate(
         (-2.6, -2.45, -2.6, 2.6, 1.05, "cloud"),
         (2.9, -2.55, -3.2, 2.6, 1.05, "cloud"),
         # under and between the others
-        (7.6, -2.35, -2.2, 2.3, 1.00, "cloud"),
-        (6.3, -2.60, -6.0, 2.6, 1.05, "cloud"),
-        (9.9, -1.30, -5.2, 2.2, 1.10, "cloud"),
+        (8.3, -3.05, -1.4, 2.4, 1.00, "cloud"),
+        (6.4, -3.10, -6.6, 2.6, 1.05, "cloud"),
+        (11.6, -1.90, -5.6, 2.2, 1.10, "cloud"),
         (-7.7, -2.10, -3.2, 2.4, 1.05, "cloud"),
         (-5.2, -2.95, -7.4, 2.8, 1.05, "cloud"),
         (-10.2, -1.90, -6.6, 2.3, 1.10, "cloud"),
@@ -599,7 +579,7 @@ for o in meshes:
 export(target, meshes, "ISLES")
 if rest:
     colours = {"moss": "86B84E", "rock": "D2B48E", "cloud": "E8F0FF", "roof": "F0694F", "wood": "C08A5C", "stone": "D8C8AE", "pad_a": "F48FA6", "pad_b": "FFC63F", "pad_c": "3E9DB0", "bloom": "F59AB4", "petal": "FFC6DC", "bush": "6FAA4E", "forest_moss": "9FD6A8", "forest_tree": "6FBFA0", "forest_warm": "FFA08A", "beacon_warm": "FF9E88", "garden_moss": "B8DC9C", "garden_bloom": "F7A8C8", "garden_tree": "88C89A"}
-    views = {"home": ((0, 0.2, 0.2), 24, 9.6), "top": ((0, 0, 0), 80, 10), "forest": ((6.5, 0.2, -3.5), 20, 7.5), "beacon": ((1.9, 0.4, -9.6), 16, 8), "garden": ((-6.3, 0.4, -5.0), 20, 7.5), "world": ((0, 0, -4), 26, 22)}
+    views = {"home": ((0, 0.2, 0.2), 24, 9.6), "top": ((0, 0, 0), 80, 10), "forest": ((7.0, 0.2, -3.5), 22, 9.6), "beacon": ((1.9, 0.4, -9.6), 16, 8), "garden": ((-6.3, 0.4, -5.0), 20, 7.5), "world": ((0, 0, -4), 26, 22)}
     bpy.data.objects["sky"].hide_render = True
     for name in rest[1:]:
         look, pitch, far = views[name]

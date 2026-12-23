@@ -106,6 +106,31 @@ def follow(points, count):
     return at, way[-1]
 
 
+def join(name, objects):
+    bpy.ops.object.select_all(action="DESELECT")
+    for o in objects:
+        o.select_set(True)
+    bpy.context.view_layer.objects.active = objects[0]
+    bpy.ops.object.join()
+    objects[0].name = name
+    return objects[0]
+
+
+def placed(o, matrix):
+    """Turns and moves a thing that was built around the origin."""
+    o.matrix_world = matrix @ o.matrix_world
+    use(o)
+    bpy.ops.object.transform_apply(location=True, rotation=True, scale=True)
+    return o
+
+
+def lathe(name, line, mat, sides=28):
+    """A round thing from its outline of (radius, height), bottom to top."""
+    at, whole = follow(line, 0)
+    n = max(len(line) * 5, 14)
+    return grid(name, sides, n, lambda u, v: g(at(v * whole).x * math.cos(-2 * math.pi * u), at(v * whole).y, at(v * whole).x * math.sin(-2 * math.pi * u)), lambda u, v: (u, v), mat)
+
+
 # ---------------------------------------------------------------- soft heaps: rocks, clouds, bushes, crowns
 def ball(at, size, turn=0.0, taper=0.0):
     """An egg for `fuse`. `taper` > 0 makes it a drop that hangs down."""

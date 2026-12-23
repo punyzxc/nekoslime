@@ -1,9 +1,9 @@
 {
   "model": "isles.glb",
-  "camera": { "at": [0.1, -0.95, -4.0], "pitch": 27, "lens": 32, "distance": 19.5, "aspect": 1.7, "near": 0.2, "aperture": 9 },
+  "camera": { "at": [0.75, -0.95, -4.0], "pitch": 27, "lens": 32, "distance": 20.6, "aspect": 1.7, "near": 0.2, "aperture": 9 },
   "shots": {
     "home": { "at": [0, 0.10, 0.05], "pitch": 21, "lens": 30, "distance": 9.6, "aspect": 1.7, "near": 0.2, "aperture": 3 },
-    "forest": { "at": [6.5, 0.15, -3.5], "pitch": 18, "yaw": 9, "lens": 30, "distance": 8.2, "aspect": 1.7, "near": 0.2, "aperture": 2.8 },
+    "forest": { "at": [7.0, -0.05, -3.55], "pitch": 21, "yaw": 5, "lens": 30, "distance": 9.6, "aspect": 1.7, "near": 0.2, "aperture": 2.8 },
     "beacon": { "at": [1.9, 0.30, -9.6], "pitch": 15, "yaw": -8, "lens": 31, "distance": 8.4, "aspect": 1.7, "near": 0.2, "aperture": 2.8 },
     "garden": { "at": [-6.3, 0.30, -5.0], "pitch": 18, "yaw": -10, "lens": 30, "distance": 8.2, "aspect": 1.7, "near": 0.2, "aperture": 2.8 }
   },
@@ -35,13 +35,14 @@
     "pad_b": { "kind": "plain", "a": "DDA53C", "day": "FFC63F", "rough": 1, "shine": 0, "glow": 0 },
     "pad_c": { "kind": "plain", "a": "3A8296", "day": "52B0C2", "rough": 1, "shine": 0, "glow": 0 },
     "paper": { "kind": "plain", "a": "FFFFFF", "day": "FFFDF6", "rough": 1, "shine": 0, "glow": 0 },
-    "forest_rock": { "kind": "plain", "a": "7173A0", "day": "C9BFD6", "rough": 1, "shine": 0, "glow": 0 },
-    "forest_moss": { "kind": "wool", "a": "558F8E", "day": "8FD0A4", "glow": 0, "shine": 0.1 },
-    "forest_tree": { "kind": "plain", "a": "448488", "day": "5DB896", "rough": 1, "shine": 0, "glow": 0 },
-    "forest_tree_b": { "kind": "plain", "a": "509491", "day": "78C8A2", "rough": 1, "shine": 0, "glow": 0 },
-    "forest_wood": { "kind": "plain", "a": "756B8A", "day": "B08E7C", "rough": 1, "shine": 0, "glow": 0 },
-    "forest_pale": { "kind": "plain", "a": "A6B5DB", "day": "FFF3E0", "rough": 1, "shine": 0, "glow": 0 },
-    "forest_warm": { "kind": "plain", "a": "C1718A", "day": "FF9480", "rough": 1, "shine": 0, "glow": 0 },
+    "forest_path": { "kind": "plain", "a": "9C9AA4", "day": "D6CBB4", "rough": 0.9, "glow": 0 },
+    "forest_rock": { "kind": "plain", "a": "6E6A84", "day": "C2AE98", "rough": 1, "shine": 0, "glow": 0 },
+    "forest_moss": { "kind": "wool", "a": "4A9060", "day": "6FA848", "glow": 0, "shine": 0.1 },
+    "forest_tree": { "kind": "plain", "a": "2F7A5C", "day": "3F9466", "rough": 0.9, "shine": 0.1, "glow": 0 },
+    "forest_tree_b": { "kind": "plain", "a": "428C60", "day": "62AE62", "rough": 0.9, "shine": 0.1, "glow": 0 },
+    "forest_wood": { "kind": "plain", "a": "8A6450", "day": "A87A56", "rough": 0.9, "shine": 0.1, "glow": 0 },
+    "forest_pale": { "kind": "plain", "a": "E8DCC8", "day": "FFF3E0", "rough": 0.9, "shine": 0.1, "glow": 0 },
+    "forest_warm": { "kind": "plain", "a": "C8503E", "day": "EE6046", "rough": 0.6, "shine": 0.3, "glow": 0 },
     "beacon_rock": { "kind": "plain", "a": "7176A5", "day": "CDBFCB", "rough": 1, "shine": 0, "glow": 0 },
     "beacon_moss": { "kind": "wool", "a": "61919A", "day": "A6D29A", "glow": 0, "shine": 0.1 },
     "beacon_tree": { "kind": "plain", "a": "528A95", "day": "7CBF92", "rough": 1, "shine": 0, "glow": 0 },
@@ -69,6 +70,9 @@
     { "shape": "point", "from": [-0.02, 0.62, 1.40], "range": 2.4, "radius": 0.03, "night": ["FFB262", 15000], "day": ["FFC890", 600] },
     { "shape": "point", "from": [1.42, 0.62, 0.62], "range": 2.4, "radius": 0.03, "night": ["FFB262", 15000], "day": ["FFC890", 600] },
     { "shape": "point", "from": [-1.58, 0.62, -0.02], "range": 2.2, "radius": 0.03, "night": ["FFB262", 12000], "day": ["FFC890", 500] },
+    { "shape": "point", "from": [6.90, 0.36, -2.20], "range": 2.4, "radius": 0.03, "night": ["FFB262", 15000], "day": ["FFC890", 600] },
+    { "shape": "point", "from": [5.58, 0.36, -3.06], "range": 2.4, "radius": 0.03, "night": ["FFB262", 14000], "day": ["FFC890", 600] },
+    { "shape": "point", "from": [9.00, 0.36, -3.30], "range": 2.2, "radius": 0.03, "night": ["FFB262", 12000], "day": ["FFC890", 500] },
     { "shape": "far", "from": [-0.6, 0.6, 1], "night": ["86A4EA", 850], "day": ["E2ECFF", 1500] },
     { "shape": "far", "from": [0.7, 0.5, -0.8], "night": ["6E92DC", 500], "day": ["FFDCC4", 700] }
   ]

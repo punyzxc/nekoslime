@@ -1,7 +1,7 @@
 //! The cats on screen: their bodies, faces, bubbles, and the buffer the shaders read them from.
 use crate::{
     collection::Gallery, folk::Folk, game::Game, look, materials::*, props, room::Pals,
-    settings::Prefs, sky::Sky, sound::Sound, view::View,
+    settings::Prefs, sky::Sky, sound::Sound, tables::Thud, view::View,
 };
 use bevy::{
     camera::visibility::NoFrustumCulling,
@@ -160,7 +160,12 @@ impl Cats {
             piece.set_figure(now, seed);
             piece.color = dye(cat.color);
             let f = &cat.face;
-            piece.look = Vec4::new(kind.eyes[0], kind.eyes[1], f32::from(f.mouth), 0.);
+            piece.look = Vec4::new(
+                kind.eyes[0],
+                kind.eyes[1],
+                f32::from(f.mouth),
+                f32::from(f.mark),
+            );
             piece.trim = Vec4::new(f.spacing, f.height, f.size, 1.);
             let (nodes, cells) = (now.nodes.len(), now.cells());
             self.bubbles.push(
@@ -267,9 +272,11 @@ pub fn advance(
     view: Res<View>,
     game: Res<Game>,
     mut sounds: MessageWriter<Sound>,
+    mut thuds: MessageWriter<Thud>,
 ) {
     let cats = &mut *cats;
     for hit in cats.herd.advance(time.delta_secs()) {
+        thuds.write(Thud(cats.herd.place(hit.cat), hit.speed));
         sounds.write(Sound::Land {
             cells: cats.kinds[hit.cat].figures[0].cells(),
             speed: hit.speed,
@@ -389,7 +396,7 @@ fn extract(
         fill(1, &pals.buffer, bytemuck::cast_slice(&pals.pieces));
     }
     if let Some(sky) = sky.as_ref() {
-        fill(2, &sky.buffer, bytemuck::cast_slice(&[sky.for_shaders()]));
+        fill(2, &sky.buffer, bytemuck::cast_slice(&sky.for_shaders()));
     }
     if let Some(gallery) = gallery.as_ref() {
         fill(3, &gallery.buffer, bytemuck::cast_slice(&gallery.pieces));

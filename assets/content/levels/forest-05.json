@@ -1,0 +1,17 @@
+{
+  "schema": 1,
+  "id": "forest-05",
+  "version": 1,
+  "name": "Кленовый лист",
+  "world": "forest",
+  "size": [4, 4],
+  "blocked": [[2, 1]],
+  "cats": [
+    { "cat": "maple", "turn": 0, "wait": [-4.89, 0.48] },
+    { "cat": "vanilla", "turn": 1, "wait": [-3.06, 2.63] },
+    { "cat": "lavender", "turn": 1, "wait": [3.98, 1.56] },
+    { "cat": "amber", "turn": 3, "wait": [4.65, 0.03] },
+    { "cat": "firefly", "turn": 0, "wait": [-3.59, -1.80] },
+    { "cat": "rose", "turn": 1, "wait": [3.90, -1.17] }
+  ]
+}

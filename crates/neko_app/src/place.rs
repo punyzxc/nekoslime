@@ -159,7 +159,7 @@ enum Shape {
 
 #[derive(Deserialize)]
 #[serde(deny_unknown_fields)]
-struct Light {
+pub struct Light {
     shape: Shape,
     from: [f32; 3],
     #[serde(default)]
@@ -406,7 +406,7 @@ impl Look {
 }
 
 impl Light {
-    fn spawn(&self, commands: &mut Commands, root: Entity) {
+    pub fn spawn(&self, commands: &mut Commands, root: Entity) {
         let shine = Shine::new((&self.night.0, self.night.1), (&self.day.0, self.day.1));
         let from = Vec3::from(self.from);
         let place = Transform::from_translation(from).looking_at(self.to.into(), Vec3::Y);
@@ -476,11 +476,11 @@ impl Silhouette {
     }
 }
 
-struct Part {
-    name: String,
-    material: String,
-    mesh: Mesh,
-    at: Transform,
+pub struct Part {
+    pub name: String,
+    pub material: String,
+    pub mesh: Mesh,
+    pub at: Transform,
     reach: (Vec3, Vec3),
     /// Where its points stand.
     points: Vec<Vec3>,
@@ -496,7 +496,7 @@ pub type Marks = BTreeMap<String, Vec3>;
 const SINK: f32 = 0.035;
 
 /// Reads a model right away: the size of the files is small, and nobody has to wait for them later.
-fn parts(path: &Path) -> Result<(Vec<Part>, Marks), String> {
+pub fn parts(path: &Path) -> Result<(Vec<Part>, Marks), String> {
     let bad = |e: &dyn std::fmt::Display| format!("{}: {e}", path.display());
     let bytes = std::fs::read(path).map_err(|e| bad(&e))?;
     let gltf::Gltf { document, blob } = gltf::Gltf::from_slice(&bytes).map_err(|e| bad(&e))?;

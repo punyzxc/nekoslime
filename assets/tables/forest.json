@@ -1,0 +1,42 @@
+{
+  "model": "forest.glb",
+  "leaves": true,
+  "materials": {
+    "moss": { "kind": "moss", "a": "5F8A3C", "b": "86AA4A", "rough": 0.96, "shine": 0.05 },
+    "moss_b": { "kind": "moss", "a": "4F7A34", "b": "6F9A40", "rough": 0.96, "shine": 0.05 },
+    "moss_c": { "kind": "moss", "a": "7A9E44", "b": "98B858", "rough": 0.96, "shine": 0.05 },
+    "lamp_hat": { "kind": "glow", "a": "FF7A48", "b": "FF9A6A", "rough": 0.45, "glow": [0.42, 0.85, 0.55] },
+    "lamp_dots": { "kind": "glow", "a": "FFE0A8", "b": "FFF2DC", "rough": 0.6, "glow": [0.75, 0.95, 0.80] },
+    "lamp_gills": { "kind": "glow", "a": "FFC890", "b": "FFE4C0", "rough": 0.8, "glow": [0.9, 0.55, 0.4] },
+    "lamp_stem": { "kind": "glow", "a": "FFE2BC", "b": "FFF0DC", "rough": 0.7, "glow": [0.10, 0.45, 0.35] },
+    "enamel": { "kind": "plain", "a": "EFE4D0", "rough": 0.28, "shine": 0.4 },
+    "enamel_rim": { "kind": "plain", "a": "3F7A6A", "rough": 0.30, "shine": 0.4 },
+    "cocoa": { "kind": "plain", "a": "3B1D11", "rough": 0.14 },
+    "bark": { "kind": "plain", "a": "8A6448", "rough": 0.9 },
+    "cut": { "kind": "plain", "a": "E8C48E", "rough": 0.85 },
+    "trunk": { "kind": "plain", "a": "806252", "rough": 0.95 },
+    "stone": { "kind": "plain", "a": "B8B2AC", "rough": 0.85 },
+    "petal_a": { "kind": "plain", "a": "FFF8F0", "rough": 0.8 },
+    "petal_b": { "kind": "plain", "a": "D9C0FA", "rough": 0.8 },
+    "middle": { "kind": "plain", "a": "FFC63F", "rough": 0.7 },
+    "stalk": { "kind": "plain", "a": "6F9A48", "rough": 0.8 },
+    "fern_a": { "kind": "leaf", "a": "4C8040", "rough": 0.5 },
+    "fern_b": { "kind": "leaf", "a": "6E9C44", "rough": 0.5 },
+    "leaf_a": { "kind": "plain", "a": "E9803A", "rough": 0.7 },
+    "leaf_b": { "kind": "plain", "a": "F2B544", "rough": 0.7 },
+    "leaf_c": { "kind": "plain", "a": "D9553C", "rough": 0.7 },
+    "hat_a": { "kind": "plain", "a": "B87444", "rough": 0.42, "shine": 0.3 },
+    "hat_b": { "kind": "plain", "a": "E8A64E", "rough": 0.42, "shine": 0.3 },
+    "hat_c": { "kind": "plain", "a": "DE4F3C", "rough": 0.40, "shine": 0.3 },
+    "dots": { "kind": "plain", "a": "FFF6E4", "rough": 0.7 },
+    "stem": { "kind": "plain", "a": "F4E6CA", "rough": 0.75 },
+    "gills": { "kind": "plain", "a": "E6CBA0", "rough": 0.9 }
+  },
+  "lit": ["ground", "lamp", "small", "near", "trunk", "flowers", "fallen", "heap"],
+  "wind": ["fern", "near"],
+  "foliage": ["near"],
+  "fireflies": 18,
+  "lights": [
+    { "shape": "point", "from": [-3.15, 0.35, -2.75], "range": 5, "radius": 0.2, "night": ["FFB878", 62000], "day": ["FFCB95", 3000] }
+  ]
+}

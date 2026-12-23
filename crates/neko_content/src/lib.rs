@@ -2,12 +2,14 @@
 mod file;
 
 use neko_core::{Board, Cell, Placement, Puzzle, Shape, Turn, count_solutions};
-use std::{fmt, path::Path};
+use std::{collections::BTreeMap, fmt, path::Path};
 
 /// Most cats one level may have: the renderer keeps room for this many bodies.
 pub const MAX_CATS: usize = 8;
 /// The only box the scene can draw so far.
 pub const SCENE_BOX: (u8, u8) = (4, 4);
+/// Most mushrooms that may grow in it.
+pub const MAX_POSTS: usize = 4;
 /// Thickness of the wooden walls, in cells.
 pub const WALL: f32 = 0.30;
 
@@ -19,6 +21,8 @@ pub struct Face {
     pub spacing: f32,
     pub height: f32,
     pub size: f32,
+    /// Its coat: 0 plain, 1 stripes, 2 a patch, 3 glitter.
+    pub mark: u8,
 }
 
 #[derive(Clone, Debug, PartialEq)]
@@ -89,6 +93,9 @@ impl Thing {
     }
 }
 
+/// The camera sees the table so far from the middle: to both sides, away from the player and towards them.
+const SEEN: (f32, f32, f32) = (5.25, -3.2, 3.6);
+
 impl LevelDef {
     /// Is this point of the table over the box, its walls or `margin` around them?
     pub fn over_box(&self, at: [f32; 2], margin: f32) -> bool {
@@ -114,19 +121,21 @@ impl LevelDef {
         for guest in 0..free.len() {
             for turn in Turn::ALL {
                 let mine = cells(guest, turn);
-                let open = mine
-                    .iter()
-                    .all(|c| !self.over_box(*c, 0.5) && !things.iter().any(|t| t.meets(*c)))
-                    && (0..free.len()).filter(|o| *o != guest).all(|other| {
-                        Turn::ALL
-                            .iter()
-                            .filter(|t| free[other][usize::from(t.quarters())])
-                            .all(|t| {
-                                cells(other, *t)
-                                    .iter()
-                                    .all(|b| mine.iter().all(|a| !meet(*a, *b)))
-                            })
-                    });
+                let open = mine.iter().all(|c| {
+                    !self.over_box(*c, 0.5)
+                        && !things.iter().any(|t| t.meets(*c))
+                        && c[0].abs() <= SEEN.0
+                        && (SEEN.1..=SEEN.2).contains(&c[1])
+                }) && (0..free.len()).filter(|o| *o != guest).all(|other| {
+                    Turn::ALL
+                        .iter()
+                        .filter(|t| free[other][usize::from(t.quarters())])
+                        .all(|t| {
+                            cells(other, *t)
+                                .iter()
+                                .all(|b| mine.iter().all(|a| !meet(*a, *b)))
+                        })
+                });
                 free[guest][usize::from(turn.quarters())] |= open;
             }
         }
@@ -176,8 +185,8 @@ pub struct Content {
     /// In the order they are visited.
     pub chapters: Vec<Chapter>,
     pub cats: Vec<CatDef>,
-    /// What stands on the table.
-    pub things: Vec<Thing>,
+    /// What stands on the table of every island.
+    pub tables: BTreeMap<String, Vec<Thing>>,
     /// In the order they are played.
     pub levels: Vec<LevelDef>,
 }
@@ -208,7 +217,12 @@ impl Content {
         (0..self.levels.len()).filter(move |l| self.levels[*l].world == chapter)
     }
 
-    /// Reads `world.json`, `cats.json` and every `levels/*.json`; levels are ordered by file name.
+    /// What stands on the table of an island.
+    pub fn things_of(&self, chapter: &str) -> &[Thing] {
+        self.tables.get(chapter).map_or(&[], Vec::as_slice)
+    }
+
+    /// Reads `world.json`, `cats.json` and every `levels/*.json`; levels are ordered by island and file name.
     pub fn read(dir: &Path) -> Result<Self, ContentError> {
         let text = |path: &Path| {
             std::fs::read_to_string(path).map_err(|e| ContentError {
@@ -253,19 +267,21 @@ impl Content {
             file: "cats.json".into(),
             what,
         })?;
-        let things = file::table(table).map_err(|what| ContentError {
+        let tables = file::table(table).map_err(|what| ContentError {
             file: "table.json".into(),
             what,
         })?;
         let mut content = Self {
             chapters,
             cats,
-            things,
+            tables,
             levels: vec![],
         };
         for (name, text) in levels {
             let level = file::level(text, &content.cats)
-                .and_then(|l| check_level(&l, &content.cats, &content.things).map(|()| l))
+                .and_then(|l| {
+                    check_level(&l, &content.cats, content.things_of(&l.world)).map(|()| l)
+                })
                 .map_err(|what| ContentError {
                     file: name.clone(),
                     what,
@@ -284,6 +300,11 @@ impl Content {
             }
             content.levels.push(level);
         }
+        // islands are visited in the order of the world, whatever their files are called
+        let place = |world: &str| content.chapters.iter().position(|c| c.id == world);
+        let mut levels = std::mem::take(&mut content.levels);
+        levels.sort_by_key(|l| place(&l.world));
+        content.levels = levels;
         if content.levels.is_empty() {
             return Err(ContentError {
                 file: "levels".into(),
@@ -326,8 +347,11 @@ fn check_level(level: &LevelDef, cats: &[CatDef], things: &[Thing]) -> Result<()
             taken.push((i, at));
         }
     }
-    if (board.width(), board.height()) != SCENE_BOX || board.free_cells() != 16 {
-        return Err("the scene has only a 4x4 box without blocked cells so far".into());
+    if (board.width(), board.height()) != SCENE_BOX {
+        return Err("the scene has only a 4x4 box so far".into());
+    }
+    if board.free_cells() + MAX_POSTS < 16 {
+        return Err(format!("more than {MAX_POSTS} cells are blocked"));
     }
     Ok(())
 }

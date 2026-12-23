@@ -2,7 +2,8 @@ use neko_content::*;
 use std::path::PathBuf;
 
 const WORLD: &str = r#"{"schema":1,"chapters":[{"id":"w","name":"W"},{"id":"later","name":"L"}]}"#;
-const TABLE: &str = r#"{"schema":1,"things":[{"id":"mug","at":[-4,0],"size":[0,0],"round":0.5}]}"#;
+const TABLE: &str =
+    r#"{"schema":1,"tables":{"w":[{"id":"mug","at":[-4,0],"size":[0,0],"round":0.5}]}}"#;
 const CATS: &str = r#"{"schema":1,"cats":[
  {"id":"dot","at_home":true,"name":"Dot","about":"round","cells":[[0,0]],"color":"FFFFFF","face":{"eyes":[0,0],"mouth":0,"spacing":0.15,"height":0.03,"size":1}},
  {"id":"dot-two","name":"Dot","about":"round","cells":[[0,0]],"color":"FFFFFF","face":{"eyes":[0,0],"mouth":0,"spacing":0.15,"height":0.03,"size":1}},
@@ -140,7 +141,7 @@ fn turned_neighbours_never_lie_on_each_other() {
     let dir = PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("../../assets/content");
     let content = Content::read(&dir).unwrap();
     for level in &content.levels {
-        let turns = level.table_turns(&content.things);
+        let turns = level.table_turns(content.things_of(&level.world));
         println!("{}: {turns:?}", level.id);
         for (g, free) in level.guests.iter().zip(&turns) {
             assert!(free[usize::from(g.turn.quarters())]);
@@ -165,4 +166,34 @@ fn a_turned_thing_takes_exactly_its_place() {
     let (s, c) = 0.5f32.sin_cos();
     assert!(tilted.distance([1. + 1.9 * c, 2. - 1.9 * s]) < -0.2);
     assert!(tilted.distance([1. + 1.9 * c, 2. + 1.9 * s]) > 0.2);
+}
+
+#[test]
+fn islands_come_in_the_order_of_the_world() {
+    let level = |id: &str, world: &str| {
+        let text = format!(
+            r#"{{"schema":1,"id":"{id}","version":1,"name":"T","world":"{world}","size":[4,4],
+            "blocked":[[0,0],[1,0],[2,0],[3,0]],"cats":[{}]}}"#,
+            (0..4)
+                .map(|i| format!(r#"{{"cat":"long-{i}","wait":[{},{}]}}"#, 3 - 8 * (i % 2), i))
+                .collect::<Vec<_>>()
+                .join(",")
+        );
+        (format!("{id}.json"), text)
+    };
+    let cat = |i: usize| {
+        format!(
+            r#"{{"id":"long-{i}","at_home":true,"name":"L","about":"long","cells":[[0,0],[1,0],[2,0]],"links":[[0,1],[1,2]],
+            "color":"FFFFFF","face":{{"eyes":[0,0],"mouth":0,"spacing":0.15,"height":0.03,"size":1,"mark":3}}}}"#
+        )
+    };
+    let cats = (0..4).map(cat).collect::<Vec<_>>().join(",");
+    let cats = format!(r#"{{"schema":1,"cats":[{cats}]}}"#);
+    let empty = r#"{"schema":1,"tables":{}}"#;
+    // by file names the second island would come first
+    let files = [level("a", "later"), level("b", "w")];
+    let content = Content::parse(WORLD, &cats, empty, &files).unwrap();
+    let order: Vec<_> = content.levels.iter().map(|l| l.id.as_str()).collect();
+    assert_eq!(order, ["b", "a"]);
+    assert_eq!(content.levels[0].puzzle.board().free_cells(), 12);
 }

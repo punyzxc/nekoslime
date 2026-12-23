@@ -1,0 +1,18 @@
+{
+  "schema": 1,
+  "id": "forest-02",
+  "version": 1,
+  "name": "Черничная кочка",
+  "world": "forest",
+  "size": [4, 4],
+  "blocked": [[1, 1]],
+  "cats": [
+    { "cat": "bilberry", "turn": 1, "wait": [4.89, -1.25] },
+    { "cat": "amber", "turn": 1, "wait": [-4.93, 0.19] },
+    { "cat": "mint", "turn": 1, "wait": [4.19, 1.41] },
+    { "cat": "lavender", "turn": 0, "wait": [-4.28, 1.34] },
+    { "cat": "firefly", "turn": 1, "wait": [-2.95, 2.80] },
+    { "cat": "berry", "turn": 0, "wait": [-2.92, -1.82] },
+    { "cat": "sage", "turn": 3, "wait": [-3.32, -0.18] }
+  ]
+}

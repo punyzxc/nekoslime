@@ -205,7 +205,7 @@ impl Gallery {
             piece.color.w *= 0.95;
             let f = &cat.face;
             let [right, left] = f.eyes.map(f32::from);
-            piece.look = Vec4::new(right, left, f32::from(f.mouth), 0.);
+            piece.look = Vec4::new(right, left, f32::from(f.mouth), f32::from(f.mark));
             piece.trim = Vec4::new(f.spacing, f.height, f.size, 1.);
             for (to, (at, r)) in piece.bubbles.iter_mut().zip([
                 (Vec3::new(-0.62, 0.22, 0.30), 0.075),

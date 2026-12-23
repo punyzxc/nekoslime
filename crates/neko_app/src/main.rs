@@ -21,6 +21,7 @@ mod sky;
 mod sound;
 mod stage;
 mod start;
+mod tables;
 mod ui;
 mod view;
 mod visitor;
@@ -191,6 +192,7 @@ fn main() -> ExitCode {
         .init_state::<Panel>()
         .add_message::<game::Act>()
         .add_message::<sound::Sound>()
+        .add_message::<tables::Thud>()
         .add_systems(
             Startup,
             (settings::few_lamps, ui::prepare, build, sound::load).chain(),
@@ -244,9 +246,17 @@ fn main() -> ExitCode {
                 hand::forget_held,
                 game::celebrate,
                 stage::travel,
+                tables::change,
                 view::move_camera,
                 (
-                    (cats::advance, cats::place, cats::bake_when_needed)
+                    (
+                        tables::plant,
+                        cats::advance,
+                        cats::place,
+                        cats::bake_when_needed,
+                        tables::sway_posts,
+                        tables::fly_about,
+                    )
                         .chain()
                         .run_if(stage::on(Place::Table)),
                     cats::stop_baking.run_if(not(stage::on(Place::Table))),
@@ -354,19 +364,33 @@ fn build(
 
     let table = Place::Table.root(&mut commands);
     cats::spawn(&mut commands, table, &cats, &mut jelly);
-    let cells = scene::build(
+    let first = &library.chapters[0].id;
+    let (cells, surface) = scene::build(
         &mut commands,
         table,
         &textures,
         &sky,
         &cats,
-        &library.things,
+        (first, library.things_of(first)),
         &mut meshes,
         &mut images,
         &mut surfaces,
         &mut airs,
         &mut bakes,
     );
+    let posts = tables::build(
+        &mut commands,
+        table,
+        &folder.0,
+        &library,
+        &surface,
+        &sky,
+        &mut meshes,
+        &mut surfaces,
+        &mut airs,
+    )
+    .unwrap_or_else(|e| or_stop(e));
+    commands.insert_resource(posts);
     let pals = room::Pals::new(&mut buffers, &library.cats, game.profile.pair(&library));
     let room = Place::Room.root(&mut commands);
     let file = place::PlaceFile::read(&folder.0, "room").unwrap_or_else(|e| or_stop(e));

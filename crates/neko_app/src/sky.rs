@@ -25,6 +25,8 @@ pub struct Sky {
     /// The way between day and night leads through the evening, not through the morning.
     evening: bool,
     started: bool,
+    /// On the table: the sun and the moon come through leaves and not through a window.
+    pub leaves: bool,
     /// What the shaders read, see `for_shaders`.
     pub buffer: Handle<ShaderBuffer>,
 }
@@ -99,7 +101,8 @@ impl Sky {
             switch: 0.,
             evening: false,
             started: false,
-            buffer: buffers.add(ShaderBuffer::from(vec![[0f32; 4]])),
+            leaves: false,
+            buffer: buffers.add(ShaderBuffer::from(vec![[0f32; 4]; 2])),
         }
     }
 
@@ -130,10 +133,14 @@ impl Sky {
         (4. * day * (1. - day)).powi(2)
     }
 
-    /// x = day, y = the turn of the sky, z = how red the light is, w = 1 in the evening.
-    pub fn for_shaders(&self) -> [f32; 4] {
+    /// x = day, y = the turn of the sky, z = how red the light is, w = 1 in the evening. Then: x = 1 under leaves.
+    pub fn for_shaders(&self) -> [[f32; 4]; 2] {
         let evening = f32::from(u8::from(self.evening));
-        [self.day(), self.turn(), self.red(), evening]
+        let leaves = f32::from(u8::from(self.leaves));
+        [
+            [self.day(), self.turn(), self.red(), evening],
+            [leaves, 0., 0., 0.],
+        ]
     }
 }
 

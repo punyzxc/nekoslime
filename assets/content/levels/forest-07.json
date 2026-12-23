@@ -1,0 +1,16 @@
+{
+  "schema": 1,
+  "id": "forest-07",
+  "version": 1,
+  "name": "Шорох в папоротнике",
+  "world": "forest",
+  "size": [4, 4],
+  "blocked": [[0, 0], [2, 3]],
+  "cats": [
+    { "cat": "berry", "turn": 0, "wait": [3.30, 2.03] },
+    { "cat": "sage", "turn": 2, "wait": [4.43, 2.67] },
+    { "cat": "caramel", "turn": 1, "wait": [-3.00, -1.70] },
+    { "cat": "cloud", "turn": 0, "wait": [3.85, -0.19] },
+    { "cat": "plum", "turn": 0, "wait": [-4.34, 0.73] }
+  ]
+}

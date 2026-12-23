@@ -218,6 +218,11 @@ fn marking(q: vec3<f32>, id: u32) -> vec4<f32> {
     return vec4(1.0);
 }
 
+// Which way the body looks around a point, not exactly in it: a highlight flows over a crease instead of breaking there.
+fn soft_grad(id: u32, p: vec3<f32>) -> vec3<f32> {
+    let e = 0.075 * min(pieces[id].info.z, 1.0); let k = vec2(1.0, -1.0);
+    return normalize(k.xyy * slime_sd(id, p + k.xyy * e) + k.yyx * slime_sd(id, p + k.yyx * e) + k.yxy * slime_sd(id, p + k.yxy * e) + k.xxx * slime_sd(id, p + k.xxx * e));
+}
 // A tiny cat of the islands has the same bright foot as a big one, only smaller.
 @if(LOAF)
 fn low_of(y: f32, id: u32) -> f32 { let tall = pieces[id].form.z; return select(y, y * 1.1 / tall, tall < 0.3); }
@@ -231,7 +236,11 @@ fn fragment(in: VertexOutput, @builtin(front_facing) front: bool) -> FragmentOut
     let seed = pieces[id].info.w;
     let wq = q * 5.2 + seed; // slime is never perfectly even: a slow swell bends every highlight
     let swell = vec3(n3(wq), n3(wq + 9.1), n3(wq + 17.7));
-    let N = normalize(normalize(in.world_normal) + swell * 0.034);
+    var skin = normalize(in.world_normal);
+    // where the skin bends sharply, at an ear or in an elbow, the mesh is too coarse for a clean highlight: ask the body itself
+    let bend = length(fwidth(in.world_normal));
+    if bend > 0.045 { skin = normalize(mix(skin, soft_grad(id, P), smoothstep(0.045, 0.10, bend))); }
+    let N = normalize(skin + swell * 0.034);
     let V = normalize(vb::view.world_position.xyz - P);
     let NoV = clamp(dot(N, V), 0.0, 1.0);
     let sigma = sigma_of(id);

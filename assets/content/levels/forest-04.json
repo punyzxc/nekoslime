@@ -1,0 +1,17 @@
+{
+  "schema": 1,
+  "id": "forest-04",
+  "version": 1,
+  "name": "Два соседа",
+  "world": "forest",
+  "size": [4, 4],
+  "blocked": [[3, 1], [0, 2]],
+  "cats": [
+    { "cat": "rain", "turn": 1, "wait": [4.39, 2.17] },
+    { "cat": "sage", "turn": 0, "wait": [2.89, -1.98] },
+    { "cat": "berry", "turn": 0, "wait": [-4.36, -0.35] },
+    { "cat": "moss", "turn": 3, "wait": [3.89, -0.41] },
+    { "cat": "lavender", "turn": 1, "wait": [-2.85, 1.94] },
+    { "cat": "peach", "turn": 1, "wait": [-3.02, -1.92] }
+  ]
+}

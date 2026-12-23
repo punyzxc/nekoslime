@@ -14,6 +14,7 @@ use crate::{
     sky::Sky,
     sound::{Little, Sound},
     stage::Travel,
+    ui::toast::Toast,
 };
 use bevy::{
     camera::visibility::NoFrustumCulling, light::NotShadowCaster, mesh::MeshTag, prelude::*,
@@ -140,6 +141,7 @@ struct Look {
     color: Vec4,
     eyes: [f32; 2],
     mouth: f32,
+    mark: f32,
     trim: Vec4,
 }
 
@@ -154,6 +156,7 @@ impl Look {
             color,
             eyes: f.eyes.map(f32::from),
             mouth: f32::from(f.mouth),
+            mark: f32::from(f.mark),
             trim: Vec4::new(f.spacing, f.height, f.size * 1.12, 1.5),
         }
     }
@@ -187,7 +190,12 @@ fn pose(
     let dense = look::ISLES_DENSE.0.lerp(look::ISLES_DENSE.1, hour.day);
     piece.color = look.color * Vec4::new(1., 1., 1., dense);
     let eyes = if asleep { [2.; 2] } else { look.eyes };
-    piece.look = Vec4::new(eyes[0], eyes[1], if asleep { 0. } else { look.mouth }, 0.);
+    piece.look = Vec4::new(
+        eyes[0],
+        eyes[1],
+        if asleep { 0. } else { look.mouth },
+        look.mark,
+    );
     piece.trim = look.trim;
     let blink = (hour.time + seed * 1.7) % 3.9 < 0.12;
     piece.face.y = if it.tall.x < 0.74 {
@@ -321,7 +329,9 @@ impl Folk {
     }
 
     /// The map opens: whoever was helped home since the last time comes now, one after another.
-    fn gather(&mut self, content: &Content, game: &Game) {
+    /// Returns the levels of the newcomers.
+    fn gather(&mut self, content: &Content, game: &Game) -> Vec<usize> {
+        let mut new = vec![];
         let mut wait = 1.5;
         for one in &mut self.all {
             let home = game.progress(content, one.level).solved;
@@ -329,12 +339,20 @@ impl Folk {
                 one.it = Puppet::new(one.seat + Vec3::new(0.75, 1.5, 0.5));
                 one.next = -wait;
                 wait += 0.35;
+                new.push(one.level);
             } else {
                 one.it = Puppet::new(one.seat);
                 one.next = 2. + 9. * self.dice.roll();
             }
             one.here = home;
         }
+        new
+    }
+
+    /// Who lives on the cushion of a level: its number among the cats, if it has come already.
+    pub fn who(&self, level: usize) -> Option<usize> {
+        let one = self.all.iter().find(|r| r.level == level && r.here);
+        one.map(|r| r.look.cat)
     }
 
     /// Somebody touched the cat of this level.
@@ -371,10 +389,12 @@ pub fn gather(
     mut folk: ResMut<Folk>,
     mut atlas: ResMut<Atlas>,
     travel: Res<Travel>,
+    mut toasts: MessageWriter<Toast>,
+    mut told: Local<bool>,
 ) {
     atlas.arrive(game.upcoming(&library), travel.from == Some(Screen::Play));
     let folk = &mut *folk;
-    folk.gather(&library, &game);
+    let new = folk.gather(&library, &game);
     let cat = game.profile.pair(&library).0;
     if folk.walker_look.as_ref().is_none_or(|l| l.cat != cat) {
         folk.walker_look = Some(Look::new(cat, &library.cats[cat], WALKER));
@@ -383,6 +403,26 @@ pub fn gather(
             for (one, cat) in homes.zip(mascots(&library, &isle.levels, cat)) {
                 one.look = Look::new(cat, &library.cats[cat], SMALL);
             }
+        }
+    }
+    // says what the cats on the cushions mean, in the moment when one of them comes
+    let names = new.iter().filter_map(|level| folk.who(*level));
+    let names = names.map(|cat| game.profile.name_of(&library.cats[cat]));
+    let names = names.collect::<Vec<_>>();
+    match names.as_slice() {
+        // nobody to speak about: how to look around, once in an evening
+        [] if !*told => {
+            *told = true;
+            let hint = "Потяни мышью, чтобы осмотреться. Колесо приближает";
+            toasts.write(Toast::new(hint));
+        }
+        [] => {}
+        [one] => {
+            toasts.write(Toast::new(format!("{one} поселяется на острове")));
+        }
+        many => {
+            let who = many.join(", ");
+            toasts.write(Toast::new(format!("На острове поселяются: {who}")));
         }
     }
     // it already waits at its stone, and the last level shows where it comes from
@@ -404,6 +444,7 @@ pub fn live(
     time: Res<Time>,
     (sky, prefs, travel): (Res<Sky>, Res<Prefs>, Res<Travel>),
     (atlas, raised): (Res<Atlas>, Res<Raised>),
+    (library, game): (Res<Library>, Res<Game>),
     mut folk: ResMut<Folk>,
     mut bodies: Query<(&Small, &mut Transform, &mut Visibility)>,
     mut sounds: MessageWriter<Sound>,
@@ -426,6 +467,18 @@ pub fn live(
         sounds.write(Sound::Little { what, near });
     };
 
+    // the walker comes along to another island where somebody waits for it
+    if let (Some((isle, _)), Some(at)) = (folk.stands, atlas.at)
+        && isle != at
+        && atlas.arrived()
+        && atlas.awake(at, |l| game.is_open(&library, l))
+    {
+        let stone = atlas.isles[at].stops[atlas.stop];
+        folk.way.clear();
+        folk.walker = Puppet::new(stone + Vec3::new(-0.8, 1.6, 0.6));
+        folk.walker.leap(stone, 0.5, 0., 1.);
+        folk.stands = Some((at, atlas.stop));
+    }
     // the walker follows the choice, stone by stone
     if let Some((isle, stop)) = folk.stands
         && atlas.at == Some(isle)

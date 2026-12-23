@@ -3,7 +3,7 @@ import bevy_pbr::render::{forward_io::VertexOutput, mesh_view_bindings::{globals
 import super::heaven::{on_arc, sky_way};
 @if(DEPTH_PREPASS)
 import bevy_pbr::render::mesh_view_bindings::depth_prepass_texture;
-@group(constants::MATERIAL_BIND_GROUP) @binding(0) var<uniform> a: vec4<f32>; // kind: 0 steam, 1 dust, 2 rays, 3 glow of the garland; strength, aspect
+@group(constants::MATERIAL_BIND_GROUP) @binding(0) var<uniform> a: vec4<f32>; // kind: 0 steam, 1 dust, 2 rays, 3 glow of the garland; strength, aspect; w: 1 = green lights that fly and blink
 @group(constants::MATERIAL_BIND_GROUP) @binding(1) var noise: texture_2d<f32>;
 @group(constants::MATERIAL_BIND_GROUP) @binding(2) var ns: sampler;
 @group(constants::MATERIAL_BIND_GROUP) @binding(3) var<storage, read> sky: array<vec4<f32>>; // x: 0 night, 1 day; y: the turn of the sky; z: how red the light is
@@ -38,7 +38,8 @@ fn fragment(in: VertexOutput) -> @location(0) vec4<f32> {
         let own = floor(in.uv.x * 0.5) * 0.02 * 0.5; let q = vec2(in.uv.x - floor(in.uv.x * 0.5) * 2.0, in.uv.y) * 2.0 - 1.0; let d = length(q);
         let live = 0.88 + 0.12 * sin(globals.time * (0.6 + 0.7 * own) + own * 40.0);
         let soft = (exp(-d * d * 7.0) * 0.30 + exp(-d * d * 40.0) * 0.35) * smoothstep(1.0, 0.6, d);
-        return vec4(vec3(1.0, 0.46, 0.16) * soft * live * a.y * (1.0 - sky[0].x), 0.0);
+        let blink = mix(1.0, smoothstep(-0.35, 0.65, sin(globals.time * (0.9 + 0.9 * own) + own * 70.0)), a.w);
+        return vec4(mix(vec3(1.0, 0.46, 0.16), vec3(0.74, 1.0, 0.24), a.w) * soft * live * blink * a.y * (1.0 - sky[0].x), 0.0);
     }
     if a.x > 1.5 { return vec4(rays(in.position.xy) * a.y, 0.0); }
     let uv = in.uv; let t = globals.time;

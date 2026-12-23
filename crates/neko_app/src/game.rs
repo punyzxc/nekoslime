@@ -125,7 +125,7 @@ impl Game {
         });
         (self.session, self.hints) = saved.unwrap_or_else(|| (Session::new(def.puzzle.clone()), 0));
         self.level = level;
-        self.table_turns = def.table_turns(&content.things);
+        self.table_turns = def.table_turns(content.things_of(&def.world));
         (self.held, self.chosen, self.happy, self.party) = (None, None, false, None);
         self.newcomers.clear();
     }
