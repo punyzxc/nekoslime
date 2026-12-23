@@ -3,7 +3,7 @@ use crate::{Surface, field::smin, round_cone, skin};
 use glam::{Vec2, Vec3};
 
 /// The widest place, as a part of the height. The same number is in `field.wesl`.
-const LOW: f32 = 0.38;
+const LOW: f32 = 0.45;
 
 #[derive(Clone, Copy, Debug)]
 pub struct Loaf {

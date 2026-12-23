@@ -3,13 +3,12 @@ use crate::{
     Screen,
     hand::{Attention, Mouse},
     look,
-    materials::Glass,
-    scene::{AirLayer, KeyLight, Leaf, MainCamera, Picture},
+    scene::{AirLayer, KeyLight, Leaf, MainCamera, Picture, Rays},
     start::{Options, Store},
 };
 use bevy::{
     core_pipeline::prepass::DepthPrepass,
-    light::DirectionalLightShadowMap,
+    light::{DirectionalLightShadowMap, cluster::GlobalClusterSettings},
     pbr::ScreenSpaceTransmission,
     post_process::{
         bloom::Bloom,
@@ -133,7 +132,7 @@ pub fn focus(
     prefs: Res<Prefs>,
     screen: Res<State<Screen>>,
     warming: Res<Warming>,
-    camera: Single<(Entity, Has<DepthOfField>), With<MainCamera>>,
+    camera: Single<(Entity, Has<DepthOfField>, Has<DepthPrepass>), With<MainCamera>>,
 ) {
     let here = match screen.get() {
         Screen::Loading => warming.0,
@@ -141,7 +140,10 @@ pub fn focus(
         Screen::Home | Screen::Cats | Screen::Map => true,
     };
     let want = here && prefs.video.depth_of_field;
-    let (camera, has) = *camera;
+    // the rays over the islands need to know what stands in their way
+    let rays = prefs.video.rays
+        && (*screen.get() == Screen::Map || here && *screen.get() == Screen::Loading);
+    let (camera, has, depth) = *camera;
     if want && !has {
         commands.entity(camera).insert(DepthOfField {
             mode: DepthOfFieldMode::Gaussian,
@@ -150,9 +152,16 @@ pub fn focus(
             ..default()
         });
     } else if !want && has {
-        commands
-            .entity(camera)
-            .remove::<(DepthOfField, DepthPrepass)>();
+        commands.entity(camera).remove::<DepthOfField>();
+    }
+    // whoever knows the depth of the picture does not draw what is hidden
+    let want_depth = here || rays;
+    if want_depth != depth {
+        if depth {
+            commands.entity(camera).remove::<DepthPrepass>();
+        } else {
+            commands.entity(camera).insert(DepthPrepass);
+        }
     }
 }
 
@@ -164,9 +173,11 @@ pub fn apply_to_picture(
     mut commands: Commands,
     prefs: Res<Prefs>,
     camera: Single<Entity, With<MainCamera>>,
-    mut lamps: Query<&mut SpotLight, With<KeyLight>>,
     mut shadow_map: ResMut<DirectionalLightShadowMap>,
-    mut extras: Query<(&mut Visibility, Has<AirLayer>), Or<(With<AirLayer>, With<Leaf>)>>,
+    mut extras: Query<
+        (&mut Visibility, Has<AirLayer>, Has<Rays>),
+        Or<(With<AirLayer>, With<Leaf>, With<Rays>)>,
+    >,
 ) {
     let v = &prefs.video;
     let mut camera = commands.entity(*camera);
@@ -188,9 +199,6 @@ pub fn apply_to_picture(
     } else {
         camera.remove::<Bloom>();
     }
-    for mut lamp in &mut lamps {
-        lamp.shadow_maps_enabled = v.shadows != Shadows::Off;
-    }
     let size = if v.shadows == Shadows::High {
         2048
     } else {
@@ -199,13 +207,50 @@ pub fn apply_to_picture(
     if shadow_map.size != size {
         shadow_map.size = size;
     }
-    for (mut visible, air) in &mut extras {
-        let on = if air { v.air } else { v.foliage };
+    for (mut visible, air, rays) in &mut extras {
+        let on = match (air, rays) {
+            (true, _) => v.air,
+            (_, true) => v.rays,
+            _ => v.foliage,
+        };
         *visible = if on {
             Visibility::Inherited
         } else {
             Visibility::Hidden
         };
+    }
+}
+
+/// A lamp that is switched off throws no shadows and is not there for the card at all.
+pub fn save_light(
+    prefs: Res<Prefs>,
+    mut spots: Query<(&mut SpotLight, &mut Visibility, Has<KeyLight>)>,
+    mut points: Query<(&PointLight, &mut Visibility), Without<SpotLight>>,
+) {
+    let seen = |on: bool| {
+        if on {
+            Visibility::Inherited
+        } else {
+            Visibility::Hidden
+        }
+    };
+    for (mut lamp, mut visible, key) in &mut spots {
+        let on = lamp.intensity > 1.;
+        visible.set_if_neq(seen(on));
+        let shadows = key && on && prefs.video.shadows != Shadows::Off;
+        if lamp.shadow_maps_enabled != shadows {
+            lamp.shadow_maps_enabled = shadows;
+        }
+    }
+    for (lamp, mut visible) in &mut points {
+        visible.set_if_neq(seen(lamp.intensity > 1.));
+    }
+}
+
+/// There are only a few lamps: the processor sorts them faster than the card does.
+pub fn few_lamps(mut clusters: ResMut<GlobalClusterSettings>) {
+    if look::num("cluster", 0.) == 0. {
+        clusters.gpu_clustering = None;
     }
 }
 
@@ -215,9 +260,8 @@ pub fn fit_picture(
     window: Single<&Window, With<PrimaryWindow>>,
     picture: Res<Picture>,
     mut images: ResMut<Assets<Image>>,
-    mut glasses: ResMut<Assets<Glass>>,
     mut ui: ResMut<UiScale>,
-    mut last: Local<(UVec2, u32, bool, usize, Option<[u32; 2]>)>,
+    mut last: Local<(UVec2, u32, Option<[u32; 2]>)>,
 ) {
     let full = window.physical_size();
     if full.x < 16 || full.y < 16 {
@@ -226,8 +270,6 @@ pub fn fit_picture(
     let now = (
         full,
         prefs.video.render_scale,
-        prefs.video.glass_blur,
-        glasses.len(),
         prefs
             .video
             .size
@@ -254,16 +296,7 @@ pub fn fit_picture(
             depth_or_array_layers: 1,
         });
     }
-    ui.0 = (window.height() / 1080.).clamp(0.84, 2.5);
-    let pixel = ui.0 * window.scale_factor();
-    for (_, glass) in glasses.iter_mut() {
-        glass.look.screen = Vec4::new(
-            full.x as f32,
-            full.y as f32,
-            pixel,
-            f32::from(u8::from(prefs.video.glass_blur)),
-        );
-    }
+    ui.0 = (window.height() / 1080.).clamp(0.5, 2.5);
 }
 
 /// Fewer frames when nobody plays or the window is behind another one.

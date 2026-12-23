@@ -1,11 +1,40 @@
-// Additive "air": steam over the mug, dust in the lamp beam. Premultiplied, drawn after the jelly.
-import bevy_pbr::render::{forward_io::VertexOutput, mesh_view_bindings::globals};
+// Additive "air": steam over the mug, dust in the lamp beam, rays of the sun and the moon. Premultiplied, drawn after the jelly.
+import bevy_pbr::render::{forward_io::VertexOutput, mesh_view_bindings::{globals, view}};
+@if(DEPTH_PREPASS)
+import bevy_pbr::render::mesh_view_bindings::depth_prepass_texture;
 @group(constants::MATERIAL_BIND_GROUP) @binding(0) var<uniform> a: vec4<f32>; // kind, strength, aspect
 @group(constants::MATERIAL_BIND_GROUP) @binding(1) var noise: texture_2d<f32>;
 @group(constants::MATERIAL_BIND_GROUP) @binding(2) var ns: sampler;
+@group(constants::MATERIAL_BIND_GROUP) @binding(3) var<storage, read> sky: array<vec4<f32>>; // x: 0 night, 1 day; y: the turn of the sky; z: how red the light is
 fn n(p: vec2<f32>) -> f32 { return textureSampleLevel(noise, ns, p, 0.0).r; }
+// 1 where nothing stands before the sky.
+@if(DEPTH_PREPASS)
+fn open_sky(q: vec2<f32>) -> f32 {
+    let size = vec2<f32>(textureDimensions(depth_prepass_texture)); let d = textureLoad(depth_prepass_texture, vec2<i32>(clamp(q, vec2(0.0), vec2(0.999)) * size), 0);
+    return select(0.0, 1.0, d * 21.5 < view.clip_from_view[3][2]);
+}
+@if(!DEPTH_PREPASS)
+fn open_sky(q: vec2<f32>) -> f32 { return 1.0; }
+// Light that comes straight at the player over the islands: the house and the clouds cut it into rays. The way of the moon and the sun is the same as in `decor.wesl`.
+fn on_arc(turn: f32) -> vec2<f32> { let a = turn * 6.28319; return vec2(15.2, 7.0) + vec2(sin(a) * 5.2, cos(a) * 6.5); }
+fn rays(at: vec2<f32>) -> vec3<f32> {
+    let day = sky[0].x; let now = sky[0].y; let moon = day < 0.47;
+    let up = select(smoothstep(0.47, 0.62, day), 1.0 - smoothstep(0.30, 0.46, day), moon); if up <= 0.0 { return vec3(0.0); }
+    let c = on_arc(select(now - 0.5, now - floor(now + 0.5), moon)) - vec2(17.0, 12.0);
+    let clip = view.clip_from_world * vec4(c, -16.0, 1.0); let s = clip.xy / clip.w * vec2(0.5, -0.5) + 0.5;
+    let p = at / view.viewport.zw; let wide = vec2(view.viewport.z / view.viewport.w, 1.0); let v = s - p; let far = length(v * wide);
+    if far > 0.95 { return vec3(0.0); } let way = normalize(v * wide + 1e-5); let turn = globals.time * 0.0004;
+    // broad and quiet: a few soft beams that show only at some distance, near the light itself there is just a glow
+    let fan = mix(1.0, smoothstep(0.30, 0.70, n(way * 0.0075 + vec2(0.31 + turn, 0.62))), 0.55 * smoothstep(0.10, 0.42, far));
+    let start = fract(52.9829 * fract(dot(at, vec2(0.06711, 0.00584)))); var sum = 0.0;
+    for (var i = 0; i < 8; i++) { let q = p + v * (f32(i) + start) / 8.0; sum += open_sky(q) * exp(-length((s - q) * wide) * 2.2); }
+    let red = sky[0].z; let warm = mix(vec3(1.0, 0.88, 0.66), vec3(1.0, 0.52, 0.28), red);
+    let color = select(warm * mix(0.20, 0.62, red), vec3(0.40, 0.58, 1.0) * 0.12, moon);
+    return color * up * (sum / 8.0) * fan * exp(-far * 1.2) * smoothstep(0.95, 0.45, far);
+}
 @fragment
 fn fragment(in: VertexOutput) -> @location(0) vec4<f32> {
+    if a.x > 1.5 { return vec4(rays(in.position.xy) * a.y, 0.0); }
     let uv = in.uv; let t = globals.time;
     if a.x < 0.5 { // steam
         let h = 1.0 - uv.y;

@@ -3,11 +3,11 @@ use crate::{
     Screen,
     cats::{dye, jelly},
     game::{Act, Game, Library},
+    look,
     materials::JellyMaterial,
     props,
     room::{BIG, Pals, portrait_size},
-    scene::MainCamera,
-    sky::{Shine, Sky},
+    scene::Mirrors,
     sound::Sound,
     start::Store,
 };
@@ -17,7 +17,7 @@ use bevy::{
         visibility::{NoFrustumCulling, RenderLayers},
     },
     core_pipeline::tonemapping::Tonemapping,
-    light::{EnvironmentMapLight, NotShadowCaster},
+    light::{EnvironmentMapLight, GeneratedEnvironmentMapLight, NotShadowCaster},
     mesh::MeshTag,
     pbr::ScreenSpaceTransmission,
     prelude::*,
@@ -71,9 +71,9 @@ pub fn obey(
 
 const COLUMNS: usize = 4;
 /// Size of one picture in pixels.
-const CELL: UVec2 = UVec2::new(232, 176);
+const CELL: UVec2 = UVec2::new(208, 176);
 /// So much of the world is seen in one picture, from side to side.
-const WIDE: f32 = 2.02;
+const WIDE: f32 = 1.80;
 /// A long lens far away: every cat is seen from the front, not only the one in the middle.
 const AWAY: f32 = 60.;
 const PITCH: f32 = 0.13;
@@ -85,11 +85,13 @@ const FRAMES: u8 = 3;
 #[derive(Resource)]
 pub struct Gallery {
     pub picture: Handle<Image>,
+    /// Size of the whole picture in units of `place`.
+    pub size: Vec2,
     pub buffer: Handle<ShaderBuffer>,
     pub pieces: Vec<Piece>,
     left: u8,
-    /// What was drawn last: who was known and the hour.
-    drawn: Option<(Vec<bool>, f32)>,
+    /// Who was drawn last.
+    drawn: Option<Vec<bool>>,
 }
 
 /// The body of a portrait: which cat it is.
@@ -101,6 +103,11 @@ pub struct Sitter(usize);
 pub struct Painter;
 
 impl Gallery {
+    /// Draws everybody once more.
+    pub fn again(&mut self) {
+        self.left = FRAMES;
+    }
+
     /// Where the portrait of a cat is in the picture.
     pub fn place(cat: usize) -> Rect {
         let cell = CELL.as_vec2();
@@ -117,7 +124,9 @@ impl Gallery {
         jellies: &mut Assets<JellyMaterial>,
     ) -> Self {
         let rows = cats.len().div_ceil(COLUMNS);
-        let size = CELL * UVec2::new(COLUMNS as u32, rows as u32);
+        let sharp = look::num("portraits", 1.5);
+        let whole = CELL * UVec2::new(COLUMNS as u32, rows as u32);
+        let size = (whole.as_vec2() * sharp).as_uvec2();
         let picture = images.add(Image::new_target_texture(
             size.x,
             size.y,
@@ -140,6 +149,12 @@ impl Gallery {
                 ..default()
             },
             RenderTarget::Image(picture.clone().into()),
+            // the reflections of the room are filtered here, the main camera filters those of the table
+            GeneratedEnvironmentMapLight {
+                environment_map: images.add(props::studio(props::Studio::Room)),
+                intensity: look::REFLECTIONS,
+                ..default()
+            },
             Hdr,
             Tonemapping::AcesFitted,
             ScreenSpaceTransmission {
@@ -154,24 +169,18 @@ impl Gallery {
             eye,
             layer.clone(),
         ));
-        for (night, day, from) in [
-            (
-                ("B098E8", 1700.),
-                ("F6EAFF", 4600.),
-                Vec3::new(-0.7, 0.7, 1.),
-            ),
-            (
-                ("8C88F0", 800.),
-                ("CFE2FF", 2200.),
-                Vec3::new(0.4, 0.9, -0.5),
-            ),
+        // stickers are printed once and look the same by day and by night
+        for (color, strength, from) in [
+            ("F0E4FF", 2600., Vec3::new(-0.7, 0.7, 1.)),
+            ("C4D4FF", 1300., Vec3::new(0.4, 0.9, -0.5)),
         ] {
             commands.spawn((
                 DirectionalLight {
                     shadow_maps_enabled: false,
+                    color: look::light("", color),
+                    illuminance: strength,
                     ..default()
                 },
-                Shine::new(night, day),
                 Transform::from_translation(from).looking_at(Vec3::ZERO, Vec3::Y),
                 layer.clone(),
             ));
@@ -183,7 +192,7 @@ impl Gallery {
         for (i, cat) in cats.iter().enumerate() {
             let cell = Vec2::new((i % COLUMNS) as f32, (i / COLUMNS) as f32) + 0.5;
             let at = (cell * one - whole / 2.) * Vec2::new(1., -1.);
-            let foot = eye.right() * at.x + eye.up() * (at.y - 0.40);
+            let foot = eye.right() * at.x + eye.up() * (at.y - 0.62);
             // the picture is a stamp, so everybody fills it a little more than on the cushion
             let size = 0.5 + 0.5 * portrait_size(cat);
             let seed = i as f32 * 1.7;
@@ -191,6 +200,7 @@ impl Gallery {
             let mut piece = Piece::default();
             piece.set_loaf(&BIG, size, seed);
             piece.set_pose(&herd, 0);
+            piece.set_light(look::STICKER.0, look::STICKER.1);
             piece.color = dye(cat.portrait);
             piece.color.w *= 0.95;
             let f = &cat.face;
@@ -224,6 +234,7 @@ impl Gallery {
         }
         Self {
             picture,
+            size: (CELL * UVec2::new(COLUMNS as u32, rows as u32)).as_vec2(),
             buffer,
             pieces: all,
             left: FRAMES,
@@ -232,42 +243,42 @@ impl Gallery {
     }
 }
 
-/// Draws the portraits when somebody new has been met or the light has changed, and only while they are seen.
+/// Prints the stickers when somebody new has been met.
 pub fn paint(
     mut commands: Commands,
     screen: Res<State<Screen>>,
     game: Res<Game>,
     library: Res<Library>,
-    sky: Res<Sky>,
     mut gallery: ResMut<Gallery>,
     painter: Single<(Entity, &mut Camera), With<Painter>>,
     mut sitters: Query<(&Sitter, &mut Visibility)>,
-    main: Query<&EnvironmentMapLight, (With<MainCamera>, Without<Painter>)>,
+    mirrors: Option<Res<Mirrors>>,
 ) {
     let (entity, mut camera) = painter.into_inner();
     // while the game is loading everybody is drawn, so that the shaders are ready later
     let loading = *screen.get() == Screen::Loading;
-    if *screen.get() == Screen::Cats {
+    if let Some(mirrors) = mirrors.filter(|_| !loading) {
         let known = (0..library.cats.len()).map(|c| game.profile.knows(&library, c));
-        let now = (known.collect::<Vec<_>>(), sky.day());
-        if gallery.drawn.as_ref() != Some(&now) {
+        let known: Vec<_> = known.collect();
+        if gallery.drawn.as_ref() != Some(&known) {
             // whoever has not been met yet is not painted
             for (sitter, mut visible) in &mut sitters {
-                visible.set_if_neq(if now.0[sitter.0] {
+                visible.set_if_neq(if known[sitter.0] {
                     Visibility::Inherited
                 } else {
                     Visibility::Hidden
                 });
             }
-            gallery.drawn = Some(now);
+            gallery.drawn = Some(known);
             gallery.left = FRAMES;
-            // the same reflections as in the room, already filtered there
-            if let Ok(light) = main.single() {
-                commands.entity(entity).insert(light.clone());
-            }
+            // stickers reflect the same lamp as the cats on the table
+            commands.entity(entity).insert(EnvironmentMapLight {
+                intensity: look::REFLECTIONS_STICKER,
+                ..mirrors.table.clone()
+            });
         }
     }
-    let on = loading || gallery.left > 0 && *screen.get() == Screen::Cats;
+    let on = loading || gallery.left > 0;
     if on && !loading {
         gallery.left -= 1;
     }

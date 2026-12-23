@@ -1,7 +1,7 @@
-//! What is on screen while the player lays the cats.
+//! What is on screen while the player lays the cats: labels that stick out from behind the edges of the window.
 use super::{
-    Paint,
-    widgets::{Does, Icon, QUIET, SOFT, button},
+    paper::{Hue, Icon, Ink, Paint, TOMATO, button, page, printed},
+    widgets::{Does, corner, small},
 };
 use crate::{
     Panel,
@@ -17,9 +17,8 @@ pub struct UndoButton;
 
 pub fn open(mut commands: Commands, paint: Res<Paint>, library: Res<Library>, game: Res<Game>) {
     let level = &library.levels[game.level];
-    let mates: Vec<_> = library.levels_of(&level.world).collect();
-    let place = mates.iter().take_while(|l| **l < game.level).count() + 1;
-    let place = format!("{place} из {}", mates.len());
+    let mates = library.levels_of(&level.world);
+    let place = mates.take_while(|l| *l < game.level).count() + 1;
     let best = game.progress(&library, game.level).stars;
     commands
         .spawn((
@@ -33,42 +32,36 @@ pub fn open(mut commands: Commands, paint: Res<Paint>, library: Res<Library>, ga
             Pickable::IGNORE,
         ))
         .with_children(|p| {
+            let node = Node {
+                position_type: PositionType::Absolute,
+                left: px(30),
+                top: px(24),
+                width: px(68),
+                ..default()
+            };
+            let pause = (Icon::Pause, "Пауза");
+            small(p, &paint, pause, node, Hue::Paper, Act::Pause, 0.);
             p.spawn((
                 Node {
                     position_type: PositionType::Absolute,
-                    left: px(28),
-                    top: px(24),
-                    height: px(58),
-                    padding: UiRect::new(px(6), px(24), px(6), px(6)),
+                    left: px(120),
+                    top: px(0),
+                    height: px(76),
+                    padding: UiRect::horizontal(px(28)),
                     align_items: AlignItems::Center,
-                    column_gap: px(14),
+                    column_gap: px(18),
+                    border_radius: BorderRadius::bottom(px(24)),
                     ..default()
                 },
-                paint.bar(),
+                page(),
+                Pickable::IGNORE,
             ))
             .with_children(|p| {
-                p.spawn((
-                    Node {
-                        height: percent(100),
-                        padding: UiRect::horizontal(px(11)),
-                        column_gap: px(8),
-                        align_items: AlignItems::Center,
-                        ..default()
-                    },
-                    button(SOFT, 15.),
-                    Does(Act::Pause),
-                    Name::new("Пауза"),
-                ))
-                .with_children(|p| {
-                    p.spawn(paint.icon(Icon::Pause, 20.));
-                    paint.key(p, "Esc");
-                });
-                p.spawn(paint.text(&level.name, 21., 670, 1.));
-                p.spawn(paint.text(&place, 18., 500, 0.78));
-                if best > 0 {
-                    paint.stars(p, best, 20.);
-                }
+                p.spawn(paint.bold(&place.to_string(), 38., TOMATO));
+                p.spawn(paint.bold(&level.name, 26., Hue::Word));
+                paint.paws(p, best, 20., TOMATO, Hue::Word);
             });
+            corner(p, &paint);
             bar(p, &paint);
         });
 }
@@ -78,13 +71,13 @@ fn bar(parent: &mut ChildSpawnerCommands, paint: &Paint) {
         ("Повернуть", "R", Icon::Turn, Act::Turn),
         ("Отменить", "Z", Icon::Undo, Act::Undo),
         ("Подсказка", "H", Icon::Hint, Act::Hint),
-        ("Вид сверху", "Tab", Icon::Top, Act::TopView),
+        ("Сверху", "Tab", Icon::Top, Act::TopView),
     ];
     parent
         .spawn((
             Node {
                 position_type: PositionType::Absolute,
-                bottom: px(26),
+                bottom: px(0),
                 width: percent(100),
                 justify_content: JustifyContent::Center,
                 ..default()
@@ -94,36 +87,32 @@ fn bar(parent: &mut ChildSpawnerCommands, paint: &Paint) {
         .with_children(|p| {
             p.spawn((
                 Node {
-                    height: px(58),
-                    padding: UiRect::all(px(5)),
-                    column_gap: px(3),
-                    align_items: AlignItems::Center,
+                    height: px(72),
+                    padding: UiRect::axes(px(14), px(9)),
+                    column_gap: px(4),
+                    align_items: AlignItems::Stretch,
+                    border_radius: BorderRadius::top(px(26)),
                     ..default()
                 },
-                paint.bar(),
+                page(),
             ))
             .with_children(|p| {
                 for (label, key, icon, act) in items {
-                    let mut item = p.spawn((
-                        Node {
-                            height: percent(100),
-                            align_items: AlignItems::Center,
-                            column_gap: px(9),
-                            padding: UiRect::horizontal(px(17)),
-                            ..default()
-                        },
-                        button(QUIET, 15.),
-                        Does(act),
-                        Name::new(label),
-                    ));
+                    let node = Node {
+                        align_items: AlignItems::Center,
+                        column_gap: px(11),
+                        padding: UiRect::horizontal(px(16)),
+                        ..default()
+                    };
+                    let mut item = button(p, node, printed(18.), label, 0., |p| {
+                        p.spawn(paint.icon(icon, 28., Hue::Word));
+                        p.spawn(paint.bold(label, 23., Hue::Word));
+                        paint.key(p, key);
+                    });
+                    item.insert(Does(act));
                     if act == Act::Undo {
                         item.insert(UndoButton);
                     }
-                    item.with_children(|p| {
-                        p.spawn(paint.icon(icon, 22.));
-                        p.spawn(paint.text(label, 19., 600, 1.));
-                        paint.key(p, key);
-                    });
                 }
             });
         });
@@ -152,7 +141,7 @@ pub fn dim(
     game: Res<Game>,
     buttons: Query<(Entity, Has<InteractionDisabled>), With<UndoButton>>,
     children: Query<&Children>,
-    mut texts: Query<&mut TextColor>,
+    mut words: Query<&mut Ink>,
 ) {
     let off = !game.session.can_undo();
     for (e, now) in &buttons {
@@ -165,8 +154,8 @@ pub fn dim(
             commands.entity(e).remove::<InteractionDisabled>();
         }
         for child in children.iter_descendants(e) {
-            if let Ok(mut c) = texts.get_mut(child) {
-                c.0.set_alpha(if off { 0.45 } else { 1. });
+            if let Ok(mut ink) = words.get_mut(child) {
+                ink.1 = if off { 0.38 } else { 1. };
             }
         }
     }

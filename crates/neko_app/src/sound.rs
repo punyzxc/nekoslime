@@ -1,5 +1,5 @@
 //! Soft sounds of jelly and the quiet evening behind them.
-use crate::{hand::Attention, settings::Prefs};
+use crate::{hand::Attention, settings::Prefs, sky::Sky};
 use bevy::{audio::Volume, prelude::*};
 use neko_slime::Dice;
 
@@ -20,7 +20,23 @@ pub enum Sound {
     Hint,
     Purr,
     Win,
+    /// A sticker lies down, a page is closed.
     Click,
+    Back,
+    /// The green visitor; `near`: 1 = right in front of the player.
+    Little {
+        what: Little,
+        near: f32,
+    },
+}
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Little {
+    Hop,
+    Land,
+    Roll,
+    Splat,
+    Mew,
 }
 
 #[derive(Resource)]
@@ -34,6 +50,10 @@ pub struct Records {
     purr: Handle<AudioSource>,
     win: Handle<AudioSource>,
     click: Handle<AudioSource>,
+    back: Handle<AudioSource>,
+    hop: Handle<AudioSource>,
+    splat: Handle<AudioSource>,
+    mew: Vec<Handle<AudioSource>>,
 }
 
 #[derive(Component)]
@@ -60,6 +80,10 @@ pub fn load(mut commands: Commands, assets: Res<AssetServer>) {
         purr: one("purr"),
         win: one("win"),
         click: one("click"),
+        back: one("back"),
+        hop: one("hop"),
+        splat: one("splat"),
+        mew: (1..=2).map(|i| one(&format!("mew-{i}"))).collect(),
     });
     commands.spawn((
         Evening,
@@ -103,7 +127,18 @@ pub fn play(
             Sound::Hint => (records.hint.clone(), 0.7, 1.),
             Sound::Purr => (records.purr.clone(), 0.5, 1.),
             Sound::Win => (records.win.clone(), 0.9, 1.),
-            Sound::Click => (records.click.clone(), 0.5, 1.),
+            Sound::Click => (records.click.clone(), 0.6, 1.),
+            Sound::Back => (records.back.clone(), 0.6, 1.),
+            Sound::Little { what, near } => {
+                let (record, level, pitch) = match what {
+                    Little::Hop => (records.hop.clone(), 0.40, 1.15),
+                    Little::Land => (several(&records.press, dice), 0.42, 1.25),
+                    Little::Roll => (several(&records.press, dice), 0.16, 1.5),
+                    Little::Splat => (records.splat.clone(), 0.75, 1.),
+                    Little::Mew => (several(&records.mew, dice), 0.50, 1.1),
+                };
+                (record, level * near, pitch)
+            }
         };
         let vary = if matches!(sound, Sound::Win | Sound::Hint | Sound::Hop { .. }) {
             0.
@@ -122,6 +157,7 @@ pub fn play(
 pub fn evening(
     time: Res<Time<Real>>,
     prefs: Res<Prefs>,
+    sky: Res<Sky>,
     attention: Res<Attention>,
     mut sinks: Query<&mut AudioSink, With<Evening>>,
     mut now: Local<f32>,
@@ -130,7 +166,8 @@ pub fn evening(
     let goal = if quiet {
         0.
     } else {
-        loudness(prefs.audio.master) * loudness(prefs.audio.ambience)
+        // it rains only at night
+        loudness(prefs.audio.master) * loudness(prefs.audio.ambience) * (1. - sky.day())
     };
     let next = *now + (goal - *now) * (time.delta_secs() * 2.5).min(1.);
     let next = if (next - goal).abs() < 0.001 {

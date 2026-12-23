@@ -1,8 +1,9 @@
 import bevy_pbr::render::{
-    forward_io::{VertexOutput, FragmentOutput},
+    forward_io::FragmentOutput,
     pbr_fragment::pbr_input_from_standard_material,
     pbr_functions::{apply_pbr_lighting, main_pass_post_lighting_processing},
 };
+import super::edge::{Inside, whole};
 import super::field::{Received, pieces, ground, KEY_DIR};
 struct Surf { kind: vec4<f32>, a: vec4<f32>, b: vec4<f32> } // x: 0 rim, 1 cells, 2 linen, 3 desk, 4 plain
 @group(constants::MATERIAL_BIND_GROUP) @binding(101) var<uniform> surf: Surf;
@@ -38,11 +39,14 @@ fn fold_h(u: vec2<f32>) -> f32 { // soft creases of a cloth that was thrown on t
     let a = (vn(vec2(dot(w, vec2(0.30, 0.22)), dot(w, vec2(-0.05, 0.08)))) - 0.5) * 5.0; let b = (vn(vec2(dot(w, vec2(-0.20, 0.42)), dot(w, vec2(0.09, 0.05))) + 5.0) - 0.5) * 5.0;
     return (exp(-a * a) + exp(-b * b) * 0.7) * smoothstep(2.4, 4.4, max(abs(u.x), abs(u.y)));
 }
-// The evening: everything rests in a violet dusk, and the window lets in a few soft warm squares.
-const DUSK: vec3<f32> = vec3(0.66, 0.54, 0.74);
-const SUN: vec3<f32> = vec3(3.10, 1.95, 1.42);
-const DAY: vec3<f32> = vec3(1.62, 1.52, 1.56);
-const NOON: vec3<f32> = vec3(4.30, 3.65, 2.75);
+// By night everything rests in a blue dusk around the pool of the lamp, by day the window lays soft squares of sun on the cloth.
+const LAMP_AT: vec2<f32> = vec2(-3.15, -3.20);
+const LAMP: vec3<f32> = vec3(2.05, 1.42, 0.90);
+const MOON: vec3<f32> = vec3(0.16, 0.24, 0.42);
+fn lamplight(gp: vec2<f32>) -> f32 { let d = gp - LAMP_AT; return 1.0 / (1.0 + dot(d, d) * 0.055); }
+const DUSK: vec3<f32> = vec3(0.50, 0.58, 0.80);
+const DAY: vec3<f32> = vec3(0.88, 0.88, 0.85);
+const NOON: vec3<f32> = vec3(1.78, 1.54, 1.20);
 fn panes(p: vec2<f32>, c: vec2<f32>, cell: vec2<f32>, n: vec2<f32>) -> f32 {
     let d = p - c; let r = vec2(dot(d, vec2(0.95, 0.31)), dot(d, vec2(-0.31, 0.95))) / cell;
     let k = clamp(floor(r + n * 0.5), vec2(0.0), n - 1.0) - n * 0.5 + 0.5;
@@ -73,7 +77,8 @@ fn landing(g: vec2<f32>, bits: f32) -> f32 {
     return 0.16 + 0.30 * exp(-d * 7.0) + 0.75 * smoothstep(0.030, 0.050, d) * smoothstep(0.105, 0.080, d);
 }
 @fragment
-fn fragment(in: VertexOutput, @builtin(front_facing) front: bool) -> FragmentOutput {
+fn fragment(point: Inside, @builtin(front_facing) front: bool) -> FragmentOutput {
+    let in = whole(point);
     var pbr = pbr_input_from_standard_material(in, front);
     let P = in.world_position.xyz; var N = normalize(in.world_normal);
     var c = surf.a.rgb; var rough = surf.b.w;
@@ -105,7 +110,7 @@ fn fragment(in: VertexOutput, @builtin(front_facing) front: bool) -> FragmentOut
         let fold = vec2(fh - fold_h(u + vec2(fe, 0.0)), fh - fold_h(u + vec2(0.0, fe))) / fe;
         let slub = fba(u * vec2(3.0, 60.0)) + fba(u * vec2(60.0, 3.0));
         c = mix(surf.a.rgb, surf.b.rgb, clamp((thin.x + thin.y) * 0.17, 0.0, 1.0));
-        c *= (0.58 + 0.42 * slub) * (1.0 - 0.21 * (band.x + band.y)); rough = 0.96;
+        c = mix(surf.a.rgb, surf.b.rgb, 0.5 * (band.x + band.y)); c *= 0.62 + 0.38 * slub; rough = 0.96; // a picnic cloth
         N = normalize(N + vec3(fold.x, 0.0, fold.y) * 0.60);
     } else if surf.kind.x < 3.5 {
         let pl = floor(P.z / 1.7); let w = wood(P.x + pl * 3.1, fract(P.z / 1.7), h2(vec2(pl, 2.0)), 0.62);
@@ -121,7 +126,7 @@ fn fragment(in: VertexOutput, @builtin(front_facing) front: bool) -> FragmentOut
     pbr.diffuse_occlusion *= r.ao;
     var col = apply_pbr_lighting(pbr).rgb;
     let gp = P.xz - KEY_DIR.xz / KEY_DIR.y * (P.y - ground(P.xz));
-    let air = mix(mix(DUSK, DAY, sky[0].x), mix(SUN, NOON, sky[0].x), sunlit(gp));
+    let squares = sunlit(gp); let air = mix(DUSK * 0.62 + LAMP * lamplight(gp) + MOON * squares, mix(DAY, NOON, squares), sky[0].x) * mix(vec3(1.0), vec3(1.16, 0.84, 0.72), sky[0].z);
     if surf.kind.x > 0.5 && surf.kind.x < 1.5 && P.y > -0.01 { col = mix(col, col * 0.75 + surf.b.rgb, landing(P.xz + surf.kind.yz, surf.b.w)); }
     if surf.kind.x > 4.5 { col += c * vec3(1.0, 0.72, 0.30) * pow(max(dot(-N, KEY_DIR), 0.0), 1.0) * 1.3; }
     if surf.kind.x > 5.5 { let b = (P.y - surf.kind.z) / max(surf.kind.w, 0.01); col += mix(surf.a.rgb, surf.b.rgb, sky[0].x) * mix(surf.kind.y, look_day(surf.kind), sky[0].x) * (1.0 + 1.6 * exp(-b * b)); }

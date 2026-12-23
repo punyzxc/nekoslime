@@ -11,7 +11,8 @@ pub struct Settings {
     /// Look straight from above.
     pub top_view: bool,
     pub time: TimeOfDay,
-    pub glass: GlassTone,
+    #[serde(rename = "glass")]
+    pub paper: PaperTone,
     /// Cats under the pointer do not tell their names.
     pub hide_names: bool,
 }
@@ -27,15 +28,17 @@ pub enum TimeOfDay {
     Clock,
 }
 
-/// The glass of the interface.
+/// The paper of the interface. The names in the file are older than the paper.
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "snake_case")]
-pub enum GlassTone {
-    /// Dark at night, clear by day.
+pub enum PaperTone {
+    /// Blue at night, cream by day.
     #[default]
     Auto,
-    Dark,
-    Clear,
+    #[serde(rename = "dark")]
+    Blue,
+    #[serde(rename = "clear")]
+    Cream,
 }
 
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
@@ -88,8 +91,9 @@ pub struct Video {
     pub depth_of_field: bool,
     pub bloom: bool,
     pub air: bool,
+    /// Rays of the sun and the moon.
+    pub rays: bool,
     pub foliage: bool,
-    pub glass_blur: bool,
     /// Game logic and drawing on different threads. Needs a restart.
     pub parallel: bool,
 }
@@ -119,8 +123,8 @@ impl Video {
             depth_of_field: !low,
             bloom: true,
             air: !low,
+            rays: !low,
             foliage: true,
-            glass_blur: high,
             ..self.clone()
         };
     }
@@ -153,8 +157,8 @@ impl Default for Video {
             depth_of_field: true,
             bloom: true,
             air: true,
+            rays: true,
             foliage: true,
-            glass_blur: true,
             parallel: true,
         }
     }

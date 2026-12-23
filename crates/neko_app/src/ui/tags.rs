@@ -1,5 +1,5 @@
-//! A small pane with the name of the cat under the pointer. It waits a moment, so it never flashes while the mouse passes by.
-use super::Paint;
+//! A small label with the name of the cat under the pointer. It waits a moment, so it never flashes while the mouse passes by.
+use super::paper::{Hue, Paint, Slap, shade, sheets};
 use crate::{
     Panel, Screen,
     cats::Cats,
@@ -10,7 +10,7 @@ use crate::{
     settings::Prefs,
     view::View,
 };
-use bevy::prelude::*;
+use bevy::{prelude::*, ui::BoxShadow};
 
 /// Seconds over a cat before it is introduced.
 const PATIENCE: f32 = 0.40;
@@ -101,17 +101,21 @@ pub fn introduce(
         .with_children(|p| {
             p.spawn((
                 Node {
-                    height: px(36),
+                    height: px(48),
                     flex_shrink: 0.,
-                    padding: UiRect::horizontal(px(15)),
+                    padding: UiRect::horizontal(px(18)),
                     align_items: AlignItems::Center,
+                    border: UiRect::all(px(5)),
+                    border_radius: BorderRadius::all(px(18)),
                     ..default()
                 },
-                paint.small(),
+                BoxShadow::new(shade(0.30), px(0), px(5), px(0), px(8)),
+                Slap::new(-1.5, 0., false),
                 Pickable::IGNORE,
             ))
             .with_children(|p| {
-                p.spawn(paint.text(name, 18., 640, 1.));
+                sheets(p, Hue::Paper, 18., 5.);
+                p.spawn(paint.bold(name, 22., Hue::Word));
             });
         });
 }

@@ -1,20 +1,21 @@
 // Things that stand around in places: cloth, wood, china, leaves, windows, lamps. Lit by real lights, the cats add their own glow.
 // Red of the vertex colour is the baked soft shadow.
 import bevy_pbr::render::{
-    forward_io::{VertexOutput, FragmentOutput},
+    forward_io::FragmentOutput,
     pbr_fragment::pbr_input_from_standard_material,
     pbr_functions::{apply_pbr_lighting, main_pass_post_lighting_processing},
     mesh_view_bindings as vb,
 };
+import super::edge::{Inside, whole};
 import super::field::{pieces, body_sd};
-struct Look { kind: vec4<f32>, a: vec4<f32>, b: vec4<f32>, at: vec4<f32>, day: vec4<f32> } // kind: what it is (see fragment), its own number, -, how much of the cats' glow it takes; b.w roughness; at: centre of a drawing and its size
+struct Look { kind: vec4<f32>, a: vec4<f32>, b: vec4<f32>, at: vec4<f32>, day: vec4<f32>, up: vec4<f32>, low: vec4<f32>, up_day: vec4<f32>, low_day: vec4<f32> } // up, low: light from the sky and from the floor by night and by day; kind: what it is (see fragment), its own number, -, how much of the cats' glow it takes; b.w roughness; at: centre of a drawing and its size
 @group(constants::MATERIAL_BIND_GROUP) @binding(101) var<uniform> look: Look;
 @group(constants::MATERIAL_BIND_GROUP) @binding(102) var wood_a: texture_2d<f32>;
 @group(constants::MATERIAL_BIND_GROUP) @binding(103) var wood_s: sampler;
 @group(constants::MATERIAL_BIND_GROUP) @binding(104) var wood_n: texture_2d<f32>;
 @group(constants::MATERIAL_BIND_GROUP) @binding(105) var noise: texture_2d<f32>;
 @group(constants::MATERIAL_BIND_GROUP) @binding(106) var noise_s: sampler;
-@group(constants::MATERIAL_BIND_GROUP) @binding(108) var<storage, read> sky: array<vec4<f32>>; // x: 0 night, 1 day
+@group(constants::MATERIAL_BIND_GROUP) @binding(108) var<storage, read> sky: array<vec4<f32>>; // x: 0 night, 1 day; y: the turn of the sky, 0 midnight, 0.5 noon; z: how red the light is; w: 1 in the evening
 
 fn h2(p: vec2<f32>) -> f32 { return textureLoad(noise, vec2<i32>(p * 17.0 + 512.0) & vec2(255), 0).r; }
 fn vn(p: vec2<f32>) -> f32 {
@@ -89,21 +90,35 @@ fn stars(p: vec2<f32>, t: f32) -> vec3<f32> {
     }
     return c;
 }
+// The way over the islands, in turns from the highest point: both come up on the left and go down behind the house.
+fn on_arc(turn: f32) -> vec2<f32> { let a = turn * 6.28319; return vec2(15.2, 7.0) + vec2(sin(a) * 5.2, cos(a) * 6.5); }
 fn heaven(p: vec2<f32>, t: f32, day: f32) -> vec3<f32> {
     let h = p.y - 8.0; let q = vec2(p.x * 0.30 + t * 0.004, h * 0.62); let mist = fbm(q * 2.0 + 3.0 + 0.6 * vec2(vn(q * 1.7), vn(q * 1.7 + 8.0)));
-    let moon = p - vec2(18.4, 14.05); let m = length(moon);
-    var night = vec3(0.0); var noon = vec3(0.0);
-    if day < 1.0 {
-        night = mix(vec3(0.150, 0.075, 0.33), vec3(0.030, 0.026, 0.135), smoothstep(-2.0, 6.5, h)); night = mix(vec3(0.34, 0.15, 0.46), night, smoothstep(-6.0, 1.6, h));
-        night += vec3(0.20, 0.10, 0.36) * smoothstep(0.45, 0.80, mist) * 0.55 + stars(p, t) * (1.0 - 0.8 * smoothstep(0.42, 0.7, mist)) * smoothstep(-3.0, 3.0, h);
-        let bite = length(moon - vec2(0.21, 0.13)); // a young moon
-        night += vec3(1.0, 0.88, 0.76) * smoothstep(0.50, 0.47, m) * mix(0.10, 2.1, smoothstep(0.42, 0.50, bite)) + vec3(0.46, 0.34, 0.70) * (exp(-m * 1.5) * 0.55 + exp(-m * 0.45) * 0.16);
+    let now = sky[0].y; let evening = sky[0].w; // now: 0 the middle of the night, 0.5 noon
+    var c = vec3(0.0);
+    if day < 0.5 { // the night and its stars
+        c = mix(vec3(0.075, 0.165, 0.42), vec3(0.012, 0.036, 0.135), smoothstep(-3.0, 6.5, h)) + vec3(0.06, 0.13, 0.30) * smoothstep(0.45, 0.80, mist) * 0.5;
+        if day < 0.45 { c += stars(p, t) * (1.0 - 0.8 * smoothstep(0.42, 0.7, mist)) * smoothstep(-3.0, 3.0, h) * (1.0 - smoothstep(0.10, 0.45, day)); }
     }
-    if day > 0.0 {
-        noon = mix(vec3(1.02, 0.80, 0.78), vec3(0.42, 0.62, 1.00), smoothstep(-5.0, 5.5, h)); noon = mix(noon, vec3(1.12, 1.02, 1.02), smoothstep(0.42, 0.78, mist) * 0.55);
-        noon = noon * 1.45 + vec3(1.0, 0.80, 0.50) * (smoothstep(0.60, 0.50, m) * 2.2 + exp(-m * 0.8) * 0.60);
+    if day > 0.0 && day < 1.0 { // dawn is apricot and rose, the evening is deeper
+        let low = mix(mix(vec3(1.18, 0.56, 0.32), vec3(1.20, 0.38, 0.20), evening), mix(vec3(0.96, 0.46, 0.46), vec3(0.78, 0.26, 0.40), evening), smoothstep(-4.0, 0.5, h));
+        var red = mix(low, mix(vec3(0.78, 0.52, 0.66), vec3(0.42, 0.26, 0.56), evening), smoothstep(-1.0, 3.0, h)); red = mix(red, vec3(0.18, 0.32, 0.66), smoothstep(1.5, 7.0, h));
+        red += vec3(1.0, 0.46, 0.30) * smoothstep(0.45, 0.80, mist) * 0.40; c = mix(c, red, smoothstep(0.06, 0.48, day));
     }
-    return mix(night, noon, day);
+    if day > 0.5 {
+        var noon = mix(vec3(0.74, 0.94, 1.02), vec3(0.17, 0.50, 0.96), smoothstep(-5.0, 6.5, h)); noon = mix(noon, vec3(0.94, 0.97, 1.00), smoothstep(0.42, 0.78, mist) * 0.40) * 0.86;
+        c = mix(c, noon, smoothstep(0.52, 0.98, day));
+    }
+    let moon = p - on_arc(now - floor(now + 0.5)); let m = length(moon); let sun = p - on_arc(now - 0.5); let s = length(sun);
+    if m < 6.0 && day < 0.6 { // only a thin crescent, the dark side is the sky itself
+        let up = 1.0 - smoothstep(0.38, 0.60, day); let bite = length(moon - vec2(0.34, 0.15));
+        c += up * (vec3(1.40, 1.26, 0.90) * smoothstep(0.74, 0.70, m) * smoothstep(0.625, 0.665, bite) + vec3(0.20, 0.30, 0.52) * exp(-m * 1.2) * 0.40);
+    }
+    if day > 0.3 {
+        let on = smoothstep(0.32, 0.46, day); let warm = mix(vec3(1.0, 0.42, 0.16), vec3(1.0, 0.86, 0.52), smoothstep(0.50, 0.96, day));
+        c += on * warm * (smoothstep(0.90, 0.84, s) * 2.0 + exp(-s * 0.75) * 0.70 + exp(-s * 0.22) * 0.35 * (1.0 - smoothstep(0.6, 1.0, day)));
+    }
+    return c;
 }
 // ---- drawings, p in a box -1..1
 fn head(p: vec2<f32>) -> f32 { // the head of a cat, for the mug
@@ -116,7 +131,8 @@ fn smile(p: vec2<f32>) -> f32 { // closed eyes, a nose and a mouth
     return min(max(eye, -(q.y + 0.08)), max(mouth, q.y + 0.11));
 }
 @fragment
-fn fragment(in: VertexOutput, @builtin(front_facing) front: bool) -> FragmentOutput {
+fn fragment(point: Inside, @builtin(front_facing) front: bool) -> FragmentOutput {
+    let in = whole(point);
     var pbr = pbr_input_from_standard_material(in, front);
     let P = in.world_position.xyz; let K = look.kind.x; var N = normalize(in.world_normal) ; if !front { N = -N; }
     var c = mix(look.a.rgb, look.day.rgb, sky[0].x); var rough = look.b.w; var light = vec3(0.0); var glow = 1.0; var fuzz = 0.0;
@@ -138,7 +154,7 @@ fn fragment(in: VertexOutput, @builtin(front_facing) front: bool) -> FragmentOut
         c = mix(look.a.rgb, look.b.rgb, 0.5 * (band.x + band.y)); c = mix(c, look.at.rgb, 0.16 * (thin.x + thin.y)) * (0.72 + 0.30 * weave); rough = 0.95; fuzz = 0.22;
     } else if K > 3.5 && K < 4.5 { // the window
         let w = in.uv;
-        if day < 1.0 { light = rain(w, vb::globals.time) * (1.0 - day); } if day > 0.0 { light += morning(w, vb::globals.time) * day; } light *= look.b.x;
+        if day < 1.0 { light = rain(w, vb::globals.time) * (1.0 - day); } if day > 0.0 { light += morning(w, vb::globals.time) * day; } light *= look.b.x * mix(vec3(1.0), vec3(1.45, 0.78, 0.60), sky[0].z);
         c = vec3(0.01); rough = 0.2; glow = 0.0;
     } else if K > 4.5 && K < 5.5 { // the cloth of a lamp shade with a bulb behind it: at.y where, at.w how far it reaches
         let h = (P.y - look.at.y) / look.at.w; let thread = 0.90 + 0.12 * va(vec2(atan2(P.x - look.at.x, P.z - look.at.z) * 90.0, P.y * 60.0)) + 0.06 * va(vec2(P.x * 30.0, P.y * 420.0));
@@ -156,7 +172,7 @@ fn fragment(in: VertexOutput, @builtin(front_facing) front: bool) -> FragmentOut
         let V = normalize(vb::view.world_position.xyz - P); let q = P.xy * 1.3 + vec2(vb::globals.time * 0.012, 0.0); let curl = vec3(fbm(q * 2.3), fbm(q * 2.3 + 5.0), 0.5) - 0.5;
         let M = normalize(N + curl * 0.75); let lit = smoothstep(-0.55, 0.95, dot(M, normalize(vec3(-0.45, 0.80, 0.40)))) * (0.55 + 0.45 * soft);
         let low = smoothstep(-0.9, 0.5, M.y); let edge = pow(1.0 - clamp(dot(N, V), 0.0, 1.0), 2.2);
-        let shadow = mix(look.a.rgb, look.day.rgb * 1.75, day); let bright = mix(look.b.rgb, look.at.rgb, day);
+        let shadow = mix(look.a.rgb, look.day.rgb * 1.25, day); let bright = mix(look.b.rgb, look.at.rgb, day);
         light = mix(shadow * (0.62 + 0.38 * low), bright, lit) + bright * edge * 0.30;
         light += vec3(1.0, 0.46, 0.22) * exp(-dot(P - vec3(0.95, -0.6, 0.4), P - vec3(0.95, -0.6, 0.4)) * 0.20) * 0.10 * (1.0 - day); // the home warms what floats near it
         c = vec3(0.0); rough = 1.0;
@@ -166,11 +182,13 @@ fn fragment(in: VertexOutput, @builtin(front_facing) front: bool) -> FragmentOut
         var own: FragmentOutput; own.color = main_pass_post_lighting_processing(pbr, vec4(light, 1.0)); return own;
     }
     if K > 5.5 && K < 6.5 { rough = max(rough, 0.55); }
+    // at the edge of a round thing a smooth normal may look away from the player, and such a point catches the lamp and sparkles: turn it back
+    let V = normalize(vb::view.world_position.xyz - P); N = normalize(N + V * max(0.06 - dot(N, V), 0.0) * 1.05);
     pbr.material.base_color = vec4(c, 1.0); pbr.material.perceptual_roughness = rough; pbr.N = N;
     var shade = mix(0.30, 1.0, soft * soft); var warm = vec3(0.0); // shadows of soft things are never black
     if glow * look.kind.w > 0.0 { // the cats shine on whatever is near and darken the crease under them
-        for (var id = 0u; id < 2u; id++) {
-            let o = P - pieces[id].nodes[0].xyz; if dot(o, o) > 4.0 { continue; }
+        for (var id = 0u; id < 3u; id++) { // the third one is the small green visitor
+            let o = P - pieces[id].nodes[0].xyz; if dot(o, o) > select(4.0, 0.7, id == 2u) { continue; }
             let d = max(body_sd(id, P + N * 0.03), 0.0); shade *= mix(1.0, 0.55 + 0.45 * smoothstep(0.0, 0.16, d), select(0.0, 1.0, o.y < 0.2));
             let toward = clamp(dot(N, normalize(pieces[id].nodes[0].xyz + vec3(0.0, 0.25, 0.0) - P)) * 0.6 + 0.4, 0.0, 1.0);
             warm += mix(pieces[id].color.rgb, vec3(1.0, 0.42, 0.62), 0.45) * exp(-d * 4.6) * toward;
@@ -178,11 +196,14 @@ fn fragment(in: VertexOutput, @builtin(front_facing) front: bool) -> FragmentOut
     }
     pbr.diffuse_occlusion *= shade;
     var col = apply_pbr_lighting(pbr).rgb * mix(0.6, 1.0, shade);
+    // light from everywhere: cool from above, warm from the floor, so a form can be read even in the shadow
+    let sides = smoothstep(-1.0, 1.0, N.y); col += c * mix(mix(look.low.rgb, look.low_day.rgb, day), mix(look.up.rgb, look.up_day.rgb, day), sides) * shade;
     if K > 5.5 && K < 6.5 { col += c * vec3(1.0, 0.62, 0.36) * look.b.x * (0.35 + 0.65 * smoothstep(0.2, 1.0, abs(N.y))); } // light comes through a leaf
     if fuzz > 0.0 { // hairs at the edge of soft cloth catch the light
-        let rim = pow(1.0 - clamp(dot(N, normalize(vb::view.world_position.xyz - P)), 0.0, 1.0), 2.5); col += c * mix(vec3(1.0, 0.78, 0.86), vec3(1.0), day) * rim * fuzz * shade;
+        let rim = pow(1.0 - clamp(dot(N, V), 0.0, 1.0), 2.5); col += c * mix(vec3(1.0, 0.78, 0.86), vec3(1.0), day) * rim * fuzz * shade;
     }
-    col = clamp(col, vec3(0.0), vec3(3.0)); // a thin edge may catch the lamp in one point, the blur would make a square of it
+    // a thin edge may still catch the lamp in one point, and the blur would make a square of it: nothing shines brighter than its own colour allows
+    col = clamp(col, vec3(0.0), c * 2.2 + 0.10 + 1.6 * (1.0 - rough) * (1.0 - rough));
     col += c * warm * look.kind.w * mix(1.0, 0.45, day) + light;
     var out: FragmentOutput;
     out.color = main_pass_post_lighting_processing(pbr, vec4(col, 1.0));

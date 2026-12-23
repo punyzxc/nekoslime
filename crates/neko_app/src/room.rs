@@ -6,12 +6,15 @@ use crate::{
     cats::{dye, jelly},
     collection::Collection,
     game::{Game, Library},
+    look,
     materials::*,
     place::Boxes,
     props,
     scene::{AirLayer, Dust, Textures},
     settings::Prefs,
+    sky::Sky,
     sound::Sound,
+    visitor,
 };
 use bevy::{
     camera::visibility::NoFrustumCulling, light::NotShadowCaster, mesh::MeshTag, prelude::*,
@@ -23,31 +26,32 @@ use neko_slime::{Body, Dice, Figure, Herd, Loaf, MAX_BUBBLES, Piece};
 /// The height where the cats lie on the cushion, the same as in `build_room.py`.
 const BASE: f32 = 0.40;
 
+/// Plump: about one and a half times as wide as tall, or the cat looks as if somebody sat on it.
 pub const BIG: Loaf = Loaf {
-    half: Vec2::new(0.95, 0.68),
-    tall: 0.80,
+    half: Vec2::new(0.80, 0.66),
+    tall: 1.10,
     ear: (
-        Vec3::new(0.500, 0.560, -0.05),
-        Vec3::new(0.560, 0.795, -0.08),
-        0.225,
-        0.095,
+        Vec3::new(0.400, 0.850, -0.05),
+        Vec3::new(0.475, 1.120, -0.08),
+        0.215,
+        0.090,
     ),
-    face: 1.38,
+    face: 1.40,
 };
-const SMALL: Loaf = Loaf {
-    half: Vec2::new(0.545, 0.42),
-    tall: 0.56,
+pub const SMALL: Loaf = Loaf {
+    half: Vec2::new(0.47, 0.40),
+    tall: 0.67,
     ear: (
-        Vec3::new(0.290, 0.395, -0.03),
-        Vec3::new(0.330, 0.565, -0.05),
-        0.140,
-        0.055,
+        Vec3::new(0.235, 0.520, -0.03),
+        Vec3::new(0.285, 0.690, -0.05),
+        0.130,
+        0.054,
     ),
-    face: 0.86,
+    face: 0.84,
 };
 /// Where the small cat sits, measured from the foot of the big one, and how it leans.
-const SEAT: Vec3 = Vec3::new(0.27, 0.655, 0.02);
-const LEAN: f32 = -0.15;
+const SEAT: Vec3 = Vec3::new(0.10, 0.985, 0.02);
+const LEAN: f32 = -0.07;
 
 /// How deep the colour of a big and of a small body is.
 const DENSE: [f32; 2] = [0.50, 0.80];
@@ -104,6 +108,8 @@ pub struct Pals {
     pub pieces: Vec<Piece>,
     seats: [Seat; 2],
     awake: bool,
+    /// 0 = the lamp is on, 1 = the window shines.
+    day: f32,
     bubbles: Vec<Vec<Bubble>>,
     dice: Dice,
 }
@@ -192,10 +198,12 @@ impl Pals {
                 .iter()
                 .map(|loaf| Bubble::several(loaf, &mut dice))
                 .collect(),
-            pieces: vec![Piece::default(); 2],
+            // the last place belongs to the green visitor
+            pieces: vec![Piece::nobody(); visitor::SEAT + 1],
             buffer: Handle::default(),
             seats,
             awake: false,
+            day: 0.,
             dice,
         };
         for (i, seat) in pals.seats.iter_mut().enumerate() {
@@ -226,6 +234,11 @@ impl Pals {
             piece.set_loaf(&LOAVES[i], seat.size, seed(i));
             piece.set_pose(&self.herd, i);
             piece.color = seat.color;
+            let (lamp, window) = (look::ROOM_LAMP, look::ROOM_WINDOW);
+            piece.set_light(
+                lamp.0.lerp(window.0, self.day),
+                lamp.1.lerp(window.1, self.day),
+            );
             piece.look = Vec4::new(seat.eyes[0], seat.eyes[1], seat.mouth, 0.);
             piece.trim = seat.trim.truncate().extend(piece.trim.w);
             let lean = if i == 0 { 0. } else { LEAN };
@@ -285,7 +298,8 @@ impl Pals {
     }
 
     pub fn press(&mut self, cat: usize, sounds: &mut MessageWriter<Sound>) {
-        self.herd.press(cat, 0);
+        // softly, or the small cat is thrown into the air
+        self.herd.nudge(cat, 0, 0.62);
         sounds.write(Sound::Press);
         if self.dice.roll() < 0.5 {
             sounds.write(Sound::Purr);
@@ -328,6 +342,7 @@ pub fn seat_cats(
 pub fn advance(
     time: Res<Time>,
     prefs: Res<Prefs>,
+    sky: Res<Sky>,
     mut pals: ResMut<Pals>,
     mut portraits: Query<(&Portrait, &mut Visibility)>,
 ) {
@@ -341,6 +356,7 @@ pub fn advance(
             seat.size = seat.size_goal;
         }
     }
+    pals.day = sky.day();
     let low = pals.seats[0].size;
     pals.herd.reseat(SEAT * low, BIG.tall * low);
     pals.pose(prefs.video.bubbles);
@@ -358,6 +374,7 @@ pub fn build(
     root: Entity,
     things: &Boxes,
     textures: &Textures,
+    sky: &Sky,
     pals: &Pals,
     meshes: &mut Assets<Mesh>,
     jellies: &mut Assets<JellyMaterial>,
@@ -378,11 +395,22 @@ pub fn build(
             ChildOf(root),
         ));
     }
+    commands.spawn((
+        visitor::Green,
+        Mesh3d(meshes.add(props::cat(visitor::body().mesh(0.016)))),
+        MeshMaterial3d(material),
+        MeshTag::new(visitor::SEAT as u32),
+        Transform::default(),
+        NoFrustumCulling,
+        NotShadowCaster,
+        ChildOf(root),
+    ));
     let quad = meshes.add(Rectangle::new(1., 1.));
     let mut air = |kind: f32, strength: f32| {
         MeshMaterial3d(airs.add(Air {
             look: Vec4::new(kind, strength, 16. / 9., 0.),
             noise: textures.noise.clone(),
+            sky: sky.buffer.clone(),
         }))
     };
     if let Some((low, high)) = things.get("mug_cup") {

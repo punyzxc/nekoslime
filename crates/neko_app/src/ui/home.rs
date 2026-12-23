@@ -1,41 +1,72 @@
-//! The first screen: the living name and one card of glass with the menu, made for the mouse and for the arrow keys.
+//! The first screen: the living name and four stickers, made for the mouse and for the arrow keys.
 use super::{
-    Paint,
-    widgets::{Does, First, Icon, QUIET, button},
+    paper::{CUSTARD, Hue, Icon, LEAF, Paint, RAMUNE, TOMATO, button, column, page, row, sticker},
+    widgets::{Does, First, corner, small},
 };
 use crate::{
     Panel,
     game::{Act, Game, Library},
     hand::Mouse,
-    materials::Logo,
-    sky::Sky,
+    sound::Sound,
 };
 use bevy::{
     input_focus::{FocusCause, InputFocus, tab_navigation::TabGroup},
     prelude::*,
-    ui::{ComputedNode, UiGlobalTransform},
+    ui::{ComputedNode, UiGlobalTransform, UiTransform, Val2},
     window::PrimaryWindow,
 };
+use serde::Deserialize;
 
 #[derive(Component)]
 pub struct Home;
+
+const LEFT: f32 = 104.;
+
+/// Where every letter of the name lies, see `make_logo.py`.
+#[derive(Resource, Deserialize)]
+pub struct Lettering {
+    cell: [f32; 2],
+    letters: Vec<LetterPlace>,
+}
+
+#[derive(Deserialize)]
+struct LetterPlace {
+    x: f32,
+    y: f32,
+    turn: f32,
+}
+
+impl Lettering {
+    pub fn read() -> Self {
+        // a part of the program: without it there is nothing to show
+        serde_json::from_str(include_str!("../../../../assets/ui/logo.json")).unwrap_or(Self {
+            cell: [1., 1.],
+            letters: vec![],
+        })
+    }
+}
+
+/// One of the three pictures of a letter: its shadow, its white edge, its paint.
+#[derive(Component)]
+pub struct Letter(usize, f32);
 #[derive(Component)]
 pub struct LogoPlace;
 
-pub const EDGE: f32 = 5.4;
-const CARD: f32 = 430.;
-
-pub fn open(mut commands: Commands, paint: Res<Paint>, game: Res<Game>, library: Res<Library>) {
+pub fn open(
+    mut commands: Commands,
+    paint: Res<Paint>,
+    game: Res<Game>,
+    library: Res<Library>,
+    name: Res<Lettering>,
+) {
     let going_on = game.started() && !game.session.is_solved();
     let play = if going_on {
         "Продолжить"
     } else {
         "Играть"
     };
-    let level = &library.levels[game.upcoming(&library)].name;
-    let all = library.cats.len();
-    let met = (0..all).filter(|c| game.profile.knows(&library, *c));
-    let met = format!("{} из {all}", met.count());
+    let level = game.upcoming(&library);
+    let level = format!("{}. {}", level + 1, library.levels[level].name);
     commands
         .spawn((
             Home,
@@ -49,224 +80,244 @@ pub fn open(mut commands: Commands, paint: Res<Paint>, game: Res<Game>, library:
             Pickable::IGNORE,
         ))
         .with_children(|p| {
-            brand(p, &paint);
-            corner(p, &paint);
+            logo(p, &paint, &name);
             p.spawn((
                 Node {
                     position_type: PositionType::Absolute,
-                    left: percent(EDGE),
-                    top: percent(11.),
+                    left: px(LEFT),
+                    top: px(468),
+                    width: px(480),
                     flex_direction: FlexDirection::Column,
+                    row_gap: px(14),
                     ..default()
                 },
                 Pickable::IGNORE,
             ))
             .with_children(|p| {
-                p.spawn((
-                    LogoPlace,
-                    Node {
-                        width: px(740),
-                        height: px(270),
-                        // the picture has soft edges around the letters
-                        margin: UiRect::new(px(-34), px(0), px(0), px(4)),
-                        ..default()
-                    },
-                    paint.logo(),
-                    Pickable::IGNORE,
-                ));
-                card(p, &paint, play, level, &met);
+                let node = Node {
+                    height: px(126),
+                    padding: UiRect::horizontal(px(30)),
+                    align_items: AlignItems::Center,
+                    column_gap: px(24),
+                    ..default()
+                };
+                button(p, node, sticker(TOMATO, 34., -1.), play, 0.05, |p| {
+                    p.spawn((
+                        Node {
+                            width: px(70),
+                            height: px(70),
+                            align_items: AlignItems::Center,
+                            justify_content: JustifyContent::Center,
+                            border_radius: BorderRadius::MAX,
+                            ..default()
+                        },
+                        BackgroundColor(Hue::Cut.now(1.)),
+                        Pickable::IGNORE,
+                    ))
+                    .with_children(|p| {
+                        p.spawn(paint.icon(Icon::Go, 40., TOMATO));
+                    });
+                    p.spawn(column(0.)).with_children(|p| {
+                        p.spawn(paint.bold(play, 44., TOMATO.ink()));
+                        p.spawn(paint.bold(&level, 23., TOMATO.ink()));
+                    });
+                })
+                .insert((Does(Act::Play), First));
+                p.spawn(row(14.)).with_children(|p| {
+                    let tiles = [
+                        (Icon::Island, "Острова", RAMUNE, 1.2, Act::Map),
+                        (Icon::Cat, "Котики", CUSTARD, -1.4, Act::Cats),
+                        (Icon::Gear, "Настройки", LEAF, 1., Act::Settings),
+                    ];
+                    for (i, (icon, label, fill, tilt, act)) in tiles.into_iter().enumerate() {
+                        let node = Node {
+                            width: px(150),
+                            height: px(140),
+                            flex_direction: FlexDirection::Column,
+                            align_items: AlignItems::Center,
+                            justify_content: JustifyContent::Center,
+                            row_gap: px(10),
+                            ..default()
+                        };
+                        let wait = 0.12 + i as f32 * 0.06;
+                        button(p, node, sticker(fill, 32., tilt), label, wait, |p| {
+                            p.spawn(paint.icon(icon, 58., fill.ink()));
+                            p.spawn(paint.bold(label, 21.5, fill.ink()));
+                        })
+                        .insert(Does(act));
+                    }
+                });
             });
+            let node = Node {
+                position_type: PositionType::Absolute,
+                right: px(176),
+                top: px(30),
+                width: px(62),
+                ..default()
+            };
+            small(
+                p,
+                &paint,
+                (Icon::Door, "Выйти"),
+                node,
+                Hue::Paper,
+                Act::Quit,
+                0.,
+            );
+            corner(p, &paint);
+            brand(p, &paint);
         });
-}
-
-fn card(p: &mut ChildSpawnerCommands, paint: &Paint, play: &str, level: &str, met: &str) {
-    p.spawn((
-        Node {
-            width: px(CARD),
-            padding: UiRect::all(px(12)),
-            flex_direction: FlexDirection::Column,
-            row_gap: px(4),
-            ..default()
-        },
-        paint.bar(),
-    ))
-    .with_children(|p| {
-        p.spawn((
-            Node {
-                margin: UiRect::new(px(14), px(14), px(6), px(12)),
-                ..default()
-            },
-            Pickable::IGNORE,
-        ))
-        .with_children(|p| {
-            p.spawn(paint.text("Уютный пазл с котиками-слаймами", 20., 560, 0.95));
-        });
-        p.spawn((
-            Node {
-                width: percent(100),
-                margin: UiRect::bottom(px(4)),
-                ..default()
-            },
-            paint.pill(),
-        ))
-        .with_children(|p| {
-            line(p, paint, Icon::Go, (play, 24.), level, Act::Play, true);
-        });
-        let rows = [
-            (Icon::Island, "Острова", "", Act::Map),
-            (Icon::Cat, "Котики", met, Act::Cats),
-            (Icon::Gear, "Настройки", "", Act::Settings),
-            (Icon::Door, "Выйти", "", Act::Quit),
-        ];
-        for (icon, label, note, act) in rows {
-            line(p, paint, icon, (label, 21.), note, act, false);
-        }
-        p.spawn((
-            Node {
-                margin: UiRect::new(px(14), px(14), px(10), px(4)),
-                align_items: AlignItems::Center,
-                column_gap: px(9),
-                ..default()
-            },
-            Pickable::IGNORE,
-        ))
-        .with_children(|p| {
-            paint.key(p, "↑ ↓");
-            p.spawn(paint.text("выбрать", 17., 500, 0.80));
-            p.spawn(Node {
-                width: px(8),
-                ..default()
-            });
-            paint.key(p, "Enter");
-            p.spawn(paint.text("открыть", 17., 500, 0.80));
-        });
-    });
-}
-
-fn line(
-    p: &mut ChildSpawnerCommands,
-    paint: &Paint,
-    icon: Icon,
-    (label, size): (&str, f32),
-    note: &str,
-    act: Act,
-    first: bool,
-) {
-    let mut line = p.spawn((
-        Node {
-            height: px(if first { 62. } else { 50. }),
-            width: percent(100),
-            padding: UiRect::horizontal(px(18)),
-            align_items: AlignItems::Center,
-            column_gap: px(16),
-            ..default()
-        },
-        button(QUIET, if first { 27. } else { 16. }),
-        Does(act),
-        Name::new(label.to_owned()),
-    ));
-    if first {
-        line.insert(First);
-    }
-    line.with_children(|p| {
-        p.spawn(paint.icon(icon, 24.));
-        p.spawn(paint.text(label, size, 650, 1.));
-        p.spawn((
-            Node {
-                flex_grow: 1.,
-                ..default()
-            },
-            Pickable::IGNORE,
-        ));
-        if !note.is_empty() {
-            p.spawn(paint.text(note, 18., 560, 0.88));
-        }
-    });
 }
 
 fn brand(p: &mut ChildSpawnerCommands, paint: &Paint) {
     p.spawn((
         Node {
             position_type: PositionType::Absolute,
-            left: percent(EDGE),
-            top: px(28),
-            height: px(48),
-            padding: UiRect::horizontal(px(18)),
+            right: px(0),
+            bottom: px(0),
+            height: px(46),
+            padding: UiRect::horizontal(px(24)),
             align_items: AlignItems::Center,
-            column_gap: px(11),
+            column_gap: px(14),
+            border_radius: BorderRadius::top_left(px(20)),
             ..default()
         },
-        paint.small(),
+        page(),
         Pickable::IGNORE,
     ))
     .with_children(|p| {
-        p.spawn(paint.icon(Icon::Petals, 26.));
-        p.spawn(paint.text("Caliginous", 19., 680, 1.));
-        p.spawn(paint.text("Mini Game", 19., 480, 0.85));
+        p.spawn(paint.bold("Caliginous", 20., Hue::Word));
+        p.spawn(paint.text("Mini Game", 20., Hue::Soft));
     });
 }
 
-/// Day and night in the upper right corner.
-pub fn corner(p: &mut ChildSpawnerCommands, paint: &Paint) {
+fn logo(p: &mut ChildSpawnerCommands, paint: &Paint, name: &Lettering) {
+    let cell = Vec2::from(name.cell);
     p.spawn((
+        LogoPlace,
         Node {
             position_type: PositionType::Absolute,
-            right: px(30),
-            top: px(28),
-            height: px(48),
+            left: px(58),
+            top: px(26),
+            width: px(700),
+            height: px(430),
             ..default()
         },
-        paint.small(),
+        Pickable::IGNORE,
     ))
     .with_children(|p| {
-        p.spawn((
-            Node {
-                height: percent(100),
-                padding: UiRect::horizontal(px(16)),
-                align_items: AlignItems::Center,
-                column_gap: px(11),
-                ..default()
-            },
-            button(QUIET, 16.),
-            Does(Act::Daytime),
-            Name::new("День и ночь"),
-        ))
-        .with_children(|p| {
-            p.spawn(paint.icon(Icon::Moon, 22.));
-            p.spawn(paint.icon(Icon::Sun, 22.));
-            paint.key(p, "N");
-        });
+        for layer in 0..3 {
+            for (i, letter) in name.letters.iter().enumerate() {
+                // the picture is one and a half times as sharp as the interface
+                let at = Vec2::new(i as f32, f32::from(u8::from(layer == 2))) * cell * 1.5;
+                let color = match (layer, i < 4) {
+                    (0, _) => super::paper::shade(0.34),
+                    (1, _) => Hue::Cut.now(1.),
+                    (_, true) => TOMATO.now(1.),
+                    (_, false) => RAMUNE.now(1.),
+                };
+                p.spawn((
+                    Letter(i, if layer == 0 { 7. } else { 0. }),
+                    Node {
+                        position_type: PositionType::Absolute,
+                        left: px(letter.x),
+                        top: px(letter.y),
+                        width: px(cell.x),
+                        height: px(cell.y),
+                        ..default()
+                    },
+                    ImageNode {
+                        image: paint.logo.clone(),
+                        color,
+                        rect: Some(Rect::from_corners(at, at + cell * 1.5)),
+                        ..default()
+                    },
+                    Pickable::IGNORE,
+                ));
+            }
+        }
     });
 }
 
-/// The letters breathe, and they give way under the pointer.
+/// How a letter moves: height and its speed, squash and its speed.
+#[derive(Clone, Copy, Default)]
+pub struct Hop {
+    up: Vec2,
+    flat: Vec2,
+}
+
+const WORD: usize = 9;
+
+/// Now and then a wave runs through the letters; they step aside under the pointer and squeak when pressed.
 pub fn live_logo(
     time: Res<Time>,
-    sky: Res<Sky>,
     mouse: Res<Mouse>,
+    buttons: Res<ButtonInput<MouseButton>>,
+    name: Res<Lettering>,
     window: Single<&Window, With<PrimaryWindow>>,
-    place: Query<(&ComputedNode, &UiGlobalTransform, &MaterialNode<Logo>), With<LogoPlace>>,
-    mut logos: ResMut<Assets<Logo>>,
+    place: Query<(&ComputedNode, &UiGlobalTransform), With<LogoPlace>>,
+    mut letters: Query<(&Letter, &mut UiTransform)>,
+    mut hops: Local<([Hop; WORD], f32)>,
+    mut sounds: MessageWriter<Sound>,
 ) {
-    let Ok((node, at, material)) = place.single() else {
+    let Ok((node, at)) = place.single() else {
+        // on the next visit they jump again one after another
+        *hops = ([Hop::default(); WORD], 0.);
         return;
     };
-    let Some(mut logo) = logos.get_mut(&material.0) else {
-        return;
-    };
-    let inside = mouse.0.and_then(|m| {
-        let p = (m * window.scale_factor() - at.translation) / node.size() + 0.5;
-        // only the letters themselves are soft
-        (p.cmpge(Vec2::new(0., 0.36)).all() && p.cmple(Vec2::new(1., 0.82)).all()).then_some(p)
+    let (dt, cell) = (time.delta_secs().min(0.05), Vec2::from(name.cell));
+    let (hops, age) = &mut *hops;
+    let before = *age;
+    *age += dt;
+    // the pointer in pixels of the interface, from the corner of the name
+    let scale = node.inverse_scale_factor();
+    let hand = mouse
+        .0
+        .map(|m| (m * window.scale_factor() - at.translation + node.size() / 2.) * scale);
+    let nearest = hand.and_then(|h| {
+        let far = |l: &LetterPlace| {
+            let middle = Vec2::new(l.x + cell.x / 2., l.y + cell.y * 0.53);
+            ((h - middle) / Vec2::new(62., 82.)).length()
+        };
+        let all = name.letters.iter().map(far).enumerate();
+        all.min_by(|a, b| a.1.total_cmp(&b.1))
+            .filter(|(_, far)| *far < 1.)
     });
-    let look = &mut logo.look;
-    look.now = Vec4::new(time.elapsed_secs(), sky.day(), 0., 0.);
-    let press = f32::from(u8::from(inside.is_some()));
-    if let Some(p) = inside {
-        let follow = if look.hand.z < 0.05 { 1. } else { 0.25 };
-        look.hand.x += (p.x - look.hand.x) * follow;
+    for (i, hop) in hops.iter_mut().enumerate() {
+        let start = 0.10 + i as f32 * 0.075;
+        let begins = |t: f32| (before - t).rem_euclid(9.) > (*age - t).rem_euclid(9.);
+        if begins(start) || before == 0. && i == 0 && start <= *age {
+            hop.up.y -= 330.;
+        }
+        let near = nearest.is_some_and(|(n, _)| n == i);
+        if near && buttons.just_pressed(MouseButton::Left) {
+            hop.flat.y += 9.;
+            sounds.write(Sound::Press);
+        }
+        let goal = if near { -9. } else { 0. };
+        for _ in 0..4 {
+            let dt = dt / 4.;
+            hop.up.y += ((goal - hop.up.x) * 300. - hop.up.y * 15.) * dt;
+            hop.up.x += hop.up.y * dt;
+            hop.flat.y += (-hop.flat.x * 420. - hop.flat.y * 14.) * dt;
+            hop.flat.x += hop.flat.y * dt;
+        }
     }
-    look.hand.z += (press - look.hand.z) * (time.delta_secs() * 9.).min(1.);
+    for (letter, mut to) in &mut letters {
+        let Some(place) = name.letters.get(letter.0) else {
+            continue;
+        };
+        let hop = &hops[letter.0];
+        let tall = 1. - 0.0022 * hop.up.y.abs().min(40.) * hop.up.y.signum() - hop.flat.x;
+        let up = hop.up.x + hop.flat.x * cell.y * 0.3;
+        // a shadow lies on the wall: the higher the letter, the further away it falls
+        let low = letter.1 * (1. - hop.up.x * 0.05);
+        to.set_if_neq(UiTransform {
+            translation: Val2::px(0., up + low),
+            scale: Vec2::new(2. - tall, tall),
+            rotation: Rot2::degrees(place.turn + hop.up.x * 0.12),
+        });
+    }
 }
 
 pub fn close(mut commands: Commands, homes: Query<Entity, With<Home>>) {

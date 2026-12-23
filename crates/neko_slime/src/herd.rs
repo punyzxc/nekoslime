@@ -180,9 +180,14 @@ impl Herd {
 
     /// A finger presses a cat: it sinks in, and the neighbours feel it.
     pub fn press(&mut self, cat: usize, node: usize) {
-        self.bodies[cat].poke(node, FINGER.0);
+        self.nudge(cat, node, 1.);
+    }
+
+    /// Something light bumps into a cat; `part` of the strength of a finger.
+    pub fn nudge(&mut self, cat: usize, node: usize, part: f32) {
+        self.bodies[cat].poke(node, FINGER.0 * part);
         let at = self.bodies[cat].nodes[node].p;
-        knock(&mut self.bodies, cat, at, FINGER.1);
+        knock(&mut self.bodies, cat, at, FINGER.1 * part);
     }
 
     /// The cat under a ray and the distance to it.

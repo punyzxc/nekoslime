@@ -107,11 +107,25 @@ fn finish(p: Vec<Vec3>, nn: Vec<Vec3>, ix: Vec<u32>) -> Mesh {
     .with_inserted_indices(Indices::U32(ix))
 }
 
-/// Reflection environment: a broad amber lamp behind left, a cool paned window behind right, a dark room.
-pub fn studio() -> Image {
+/// What the cats reflect.
+#[derive(Clone, Copy, PartialEq)]
+pub enum Studio {
+    /// A broad amber lamp behind left, a cool paned window behind right.
+    Table,
+    /// The same window, but the lamp stands on the right at the height of the cats.
+    Room,
+}
+
+/// Reflection environment: a lamp and a window in a dark room.
+pub fn studio(which: Studio) -> Image {
     let s = 256usize;
     let mut data = Vec::with_capacity(s * s * 6 * 8);
-    let key = KEY_DIR;
+    let room = which == Studio::Room;
+    let key = if room {
+        Vec3::new(0.95, 0.10, -0.16).normalize()
+    } else {
+        KEY_DIR
+    };
     let win = Vec3::new(0.6623, 0.5298, -0.5298);
     let r = win.cross(Vec3::Y).normalize();
     let u = r.cross(win);
@@ -136,7 +150,8 @@ pub fn studio() -> Image {
                     .lerp(Vec3::new(0.150, 0.118, 0.230), d.y * 0.5 + 0.5);
                 let k = d.dot(key);
                 c += Vec3::new(1., 0.70, 0.50)
-                    * (26. * (-(1. - k) / 0.035).exp() + 1.6 * k.max(0.).powf(5.));
+                    * (if room { 15. } else { 26. } * (-(1. - k) / 0.035).exp()
+                        + 1.6 * k.max(0.).powf(5.));
                 let z = d.dot(win);
                 if z > 0. {
                     let (px, py) = (d.dot(r) / z, d.dot(u) / z);

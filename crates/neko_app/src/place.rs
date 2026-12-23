@@ -2,16 +2,18 @@
 //!
 //! `assets/places/<name>.json` names the model next to it. A new place needs these two files and a [`crate::stage::Place`].
 use crate::{
+    isles::Raised,
     materials::{Decor, DecorLook, DecorMaterial},
     scene::{KeyLight, Leaf, Textures},
-    sky::{Shine, Sky},
+    sky::{Shine, Sky, Sweep},
 };
 use bevy::{
     asset::RenderAssetUsages,
+    camera::visibility::RenderLayers,
     light::NotShadowCaster,
     mesh::{Indices, PrimitiveTopology},
     prelude::*,
-    render::{render_resource::Face, storage::ShaderBuffer},
+    render::storage::ShaderBuffer,
 };
 use serde::Deserialize;
 use std::{collections::BTreeMap, path::Path};
@@ -26,13 +28,18 @@ pub struct PlaceFile {
     pub shots: BTreeMap<String, Shot>,
     /// By the names of materials in the model.
     materials: BTreeMap<String, Look>,
+    /// Light that comes from everywhere.
+    air: AirLight,
     lights: Vec<Light>,
     /// Things whose names start like this swing by so many radians.
     #[serde(default)]
     sway: BTreeMap<String, f32>,
+    /// Things whose names start like this throw no shadow, because nobody would see it.
+    #[serde(default)]
+    lit: Vec<String>,
     /// Things whose names start like this float up and down by so much, all parts of an island together.
     #[serde(default)]
-    float: BTreeMap<String, f32>,
+    pub float: BTreeMap<String, f32>,
     /// Points of the place that the game needs to know: where smoke rises, where a sign hangs.
     #[serde(default)]
     pub marks: BTreeMap<String, [f32; 3]>,
@@ -91,6 +98,14 @@ enum Kind {
     Glow,
     Cloud,
     Sky,
+}
+
+/// Colour and strength of the light from above and of the light that the floor gives back.
+#[derive(Deserialize)]
+#[serde(deny_unknown_fields)]
+struct AirLight {
+    night: [(String, f32); 2],
+    day: [(String, f32); 2],
 }
 
 #[derive(Deserialize)]
@@ -156,6 +171,9 @@ struct Light {
     radius: f32,
     #[serde(default)]
     angles: [f32; 2],
+    /// It is the moon and the sun: it goes round and one hands over to the other.
+    #[serde(default)]
+    sky: bool,
 }
 
 fn far() -> f32 {
@@ -175,6 +193,8 @@ pub struct Float {
     base: Vec3,
     high: f32,
     phase: f32,
+    /// Its number among the islands.
+    island: usize,
 }
 
 impl PlaceFile {
@@ -187,11 +207,14 @@ impl PlaceFile {
 
     /// How a thing called `name` floats.
     pub fn float(&self, name: &str, base: Vec3) -> Float {
-        let island = self.float.iter().find(|(p, _)| name.starts_with(*p));
+        let all = &mut self.float.iter().enumerate();
+        let island = all.find(|(_, (p, _))| name.starts_with(*p));
+        let phase = |p: &str| p.bytes().map(f32::from).sum::<f32>() * 0.7;
         Float {
             base,
-            high: island.map_or(0., |(_, high)| *high),
-            phase: island.map_or(0., |(p, _)| p.bytes().map(f32::from).sum::<f32>() * 0.7),
+            high: island.map_or(0., |(_, (_, high))| *high),
+            phase: island.map_or(0., |(_, (p, _))| phase(p)),
+            island: island.map_or(usize::MAX, |(i, _)| i),
         }
     }
 
@@ -231,7 +254,7 @@ impl PlaceFile {
             let decor = Decor {
                 pieces: pieces.clone(),
                 look: look
-                    .for_shader(middle)
+                    .for_shader(middle, &self.air)
                     .map_err(|e| format!("{name}: {e}"))?,
                 wood_color: textures.wood_color.clone(),
                 wood_surface: textures.wood_surface.clone(),
@@ -240,6 +263,7 @@ impl PlaceFile {
             };
             paints.insert(name.as_str(), materials.add(look.material(decor)));
         }
+        let mut silhouettes = BTreeMap::new();
         for (i, part) in parts.into_iter().enumerate() {
             let paint = paints
                 .get(part.material.as_str())
@@ -251,11 +275,18 @@ impl PlaceFile {
                 ChildOf(root),
             ));
             let kind = self.materials[&part.material].kind;
-            if matches!(
+            let lit = matches!(
                 kind,
                 Kind::Window | Kind::Shade | Kind::Glow | Kind::Leaf | Kind::Cloud | Kind::Sky
-            ) {
-                thing.insert(NotShadowCaster);
+            ) || self.lit.iter().any(|p| part.name.starts_with(p));
+            // nothing throws a shadow by itself, see `Silhouette`
+            thing.insert(NotShadowCaster);
+            if !lit {
+                silhouettes
+                    .entry(self.float(&part.name, Vec3::ZERO).island)
+                    .or_insert_with(|| (Silhouette::default(), part.name.clone(), paint.clone()))
+                    .0
+                    .add(&part.points, &part.index);
             }
             if let Some((_, s)) = self.sway.iter().find(|(p, _)| part.name.starts_with(*p)) {
                 thing.insert(Sway {
@@ -270,6 +301,16 @@ impl PlaceFile {
             }
             debug!("{i}: {}", part.name);
         }
+        for (shape, name, paint) in silhouettes.into_values() {
+            commands.spawn((
+                Mesh3d(meshes.add(shape.mesh())),
+                MeshMaterial3d(paint),
+                Transform::default(),
+                self.float(&name, Vec3::ZERO),
+                RenderLayers::layer(SHADOWS),
+                ChildOf(root),
+            ));
+        }
         for light in &self.lights {
             light.spawn(commands, root);
         }
@@ -278,12 +319,13 @@ impl PlaceFile {
 }
 
 impl Look {
-    fn for_shader(&self, middle: Vec3) -> Result<DecorLook, String> {
+    fn for_shader(&self, middle: Vec3, air: &AirLight) -> Result<DecorLook, String> {
         let color = |hex: &str| {
             Srgba::hex(hex)
                 .map(|c| LinearRgba::from(c).to_vec3())
                 .map_err(|e| format!("{hex}: {e}"))
         };
+        let glow = |(hex, strength): &(String, f32)| color(hex).map(|c| (c * *strength).extend(0.));
         let b = self.b.as_deref().map(color).transpose()?;
         let mut look = DecorLook {
             kind: Vec4::new(self.kind as u8 as f32, self.own, 0., self.glow),
@@ -291,6 +333,10 @@ impl Look {
             b: b.unwrap_or(Vec3::splat(self.through)).extend(self.rough),
             at: Vec4::from(self.at) + middle.extend(0.),
             day: color(self.day.as_ref().unwrap_or(&self.a))?.extend(1.),
+            up: glow(&air.night[0])?,
+            low: glow(&air.night[1])?,
+            up_day: glow(&air.day[0])?,
+            low_day: glow(&air.day[1])?,
         };
         if self.kind == Kind::Window || self.kind == Kind::Leaf {
             look.b.x = self.through;
@@ -299,12 +345,12 @@ impl Look {
     }
 
     fn material(&self, extension: Decor) -> DecorMaterial {
-        let thin = matches!(self.kind, Kind::Leaf | Kind::Curtain);
         DecorMaterial {
             base: StandardMaterial {
                 reflectance: self.shine,
-                double_sided: thin,
-                cull_mode: (!thin).then_some(Face::Back),
+                // things are hollow, and through a gap one must see their inner wall and not the sky behind them
+                double_sided: true,
+                cull_mode: None,
                 ..default()
             },
             extension,
@@ -329,6 +375,7 @@ impl Light {
                     ..default()
                 },
                 KeyLight,
+                RenderLayers::from_layers(&[0, SHADOWS]),
             )),
             Shape::Point => light.insert(PointLight {
                 range: self.range,
@@ -341,6 +388,44 @@ impl Light {
                 ..default()
             }),
         };
+        if self.sky {
+            light.insert(Sweep {
+                from,
+                to: self.to.into(),
+            });
+        }
+    }
+}
+
+/// What only the lamps see.
+const SHADOWS: usize = 3;
+
+/// All things that move together as one shape that is there only for the shadow. The card gets one task instead of forty.
+#[derive(Default)]
+struct Silhouette {
+    points: Vec<[f32; 3]>,
+    index: Vec<u32>,
+}
+
+impl Silhouette {
+    fn add(&mut self, points: &[Vec3], index: &[u32]) {
+        let first = self.points.len() as u32;
+        self.points.extend(points.iter().map(Vec3::to_array));
+        self.index.extend(index.iter().map(|i| first + i));
+    }
+
+    fn mesh(self) -> Mesh {
+        let n = self.points.len();
+        // the shaders of things expect all of this, though a shadow needs only the points
+        Mesh::new(
+            PrimitiveTopology::TriangleList,
+            RenderAssetUsages::RENDER_WORLD,
+        )
+        .with_inserted_attribute(Mesh::ATTRIBUTE_POSITION, self.points)
+        .with_inserted_attribute(Mesh::ATTRIBUTE_NORMAL, vec![[0f32, 1., 0.]; n])
+        .with_inserted_attribute(Mesh::ATTRIBUTE_UV_0, vec![[0f32; 2]; n])
+        .with_inserted_attribute(Mesh::ATTRIBUTE_COLOR, vec![[1f32; 4]; n])
+        .with_inserted_indices(Indices::U32(self.index))
     }
 }
 
@@ -350,8 +435,9 @@ struct Part {
     mesh: Mesh,
     at: Transform,
     reach: (Vec3, Vec3),
-    /// Where its points stand, for checks.
+    /// Where its points stand.
     points: Vec<Vec3>,
+    index: Vec<u32>,
 }
 
 /// The lowest and the highest corner of every part, by name.
@@ -396,6 +482,7 @@ fn parts(path: &Path) -> Result<Vec<Part>, String> {
                 || vec![[1.; 4]; points.len()],
                 |c| c.into_rgba_f32().collect(),
             );
+            let index: Vec<u32> = index.into_u32().collect();
             let mesh = Mesh::new(
                 PrimitiveTopology::TriangleList,
                 RenderAssetUsages::RENDER_WORLD,
@@ -404,7 +491,7 @@ fn parts(path: &Path) -> Result<Vec<Part>, String> {
             .with_inserted_attribute(Mesh::ATTRIBUTE_NORMAL, normals)
             .with_inserted_attribute(Mesh::ATTRIBUTE_UV_0, uv)
             .with_inserted_attribute(Mesh::ATTRIBUTE_COLOR, shade)
-            .with_inserted_indices(Indices::U32(index.into_u32().collect()));
+            .with_inserted_indices(Indices::U32(index.clone()));
             parts.push(Part {
                 name: node.name().unwrap_or_default().to_owned(),
                 material: p.material().name().unwrap_or_default().to_owned(),
@@ -414,6 +501,7 @@ fn parts(path: &Path) -> Result<Vec<Part>, String> {
                     .iter()
                     .fold((Vec3::MAX, Vec3::MIN), |(a, b), p| (a.min(*p), b.max(*p))),
                 points: there,
+                index,
             });
         }
     }
@@ -433,7 +521,7 @@ pub fn sway(time: Res<Time>, mut things: Query<(&mut Transform, &Sway)>) {
     }
 }
 
-pub fn float(time: Res<Time>, mut things: Query<(&mut Transform, &Float)>) {
+pub fn float(time: Res<Time>, raised: Res<Raised>, mut things: Query<(&mut Transform, &Float)>) {
     let t = time.elapsed_secs();
     for (mut place, float) in &mut things {
         if float.high == 0. {
@@ -441,6 +529,7 @@ pub fn float(time: Res<Time>, mut things: Query<(&mut Transform, &Float)>) {
         }
         let p = float.phase;
         let way = Vec3::new(0.35 * (t * 0.23 + p).sin(), (t * 0.46 + p).sin(), 0.);
-        place.translation = float.base + way * float.high;
+        let up = Vec3::Y * raised.high(float.island);
+        place.translation = float.base + way * float.high + up;
     }
 }

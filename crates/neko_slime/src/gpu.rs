@@ -1,6 +1,6 @@
 use crate::{Figure, Herd, Loaf, MAX_NODES, body::tangents, field::EAR};
 use bytemuck::{Pod, Zeroable};
-use glam::{FloatExt, Vec3, Vec4};
+use glam::{FloatExt, Vec2, Vec3, Vec4};
 
 /// Direction to the lamp. The shaders keep the same numbers; a test compares them.
 pub const KEY_DIR: Vec3 = Vec3::new(-0.5150, 0.7070, -0.4845);
@@ -16,6 +16,7 @@ pub struct Piece {
     aux: [Vec4; MAX_NODES],
     /// Resting position; how much a squashed foot may spread.
     rest: [Vec4; MAX_NODES],
+    /// Of a portrait cat: the direction and the colour of its light.
     links: [Vec4; MAX_NODES - 1],
     tangents: [Vec4; 2 * (MAX_NODES - 1)],
     /// Linear colour and density of the dye.
@@ -77,6 +78,19 @@ impl Piece {
             Vec4::ZERO,
         ];
         self.form = Vec4::new(loaf.half.x, loaf.half.y, loaf.tall, loaf.face);
+    }
+
+    /// Where the main light of a portrait cat comes from and what colour it is.
+    pub fn set_light(&mut self, from: Vec3, color: Vec3) {
+        self.links[0] = from.normalize_or(KEY_DIR).extend(0.);
+        self.links[1] = color.extend(0.);
+    }
+
+    /// The moving part of a portrait cat that has no body in a herd. `lean`: how far its top is from its foot.
+    pub fn set_body(&mut self, foot: Vec3, tall: f32, lean: Vec2, girth: f32, live: f32) {
+        self.nodes[0] = foot.extend(tall);
+        self.aux[0] = Vec4::new(lean.x, lean.y, girth, live);
+        self.rest[0].w = 0.9;
     }
 
     /// Leans a portrait cat to the side, radians.

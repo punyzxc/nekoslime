@@ -93,6 +93,12 @@ impl Pointer<'_, '_> {
         camera.viewport_to_world(place, at * size).ok()
     }
 
+    /// Where it is on the screen: -1..1, up is up.
+    pub fn ndc(&self) -> Option<Vec2> {
+        let at = self.mouse.0? / self.window.size();
+        Some(Vec2::new(at.x * 2. - 1., 1. - at.y * 2.))
+    }
+
     pub fn over_interface(&self) -> bool {
         self.over
             .get(&PointerId::Mouse)

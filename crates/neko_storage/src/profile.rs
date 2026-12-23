@@ -29,20 +29,12 @@ pub struct CatProfile {
 /// Longest name of a cat, in letters.
 pub const NAME_LENGTH: usize = 16;
 
-/// Letters that the font of the game can draw, and the few signs a name may need.
+/// Russian and English letters, and the few signs a name may need: this is what the font of the game can draw.
 pub fn fits_a_name(c: char) -> bool {
-    match c {
-        ' ' | '-' | '\'' | '.' | '!' | '?' | '&' => true,
-        '0'..='9' | 'A'..='Z' | 'a'..='z' => true,
-        // Latin with marks
-        '\u{c0}'..='\u{17e}' => !matches!(c, '×' | '÷'),
-        // Cyrillic of the languages that Onest speaks
-        '\u{401}'..='\u{40c}' | '\u{40e}'..='\u{44f}' | '\u{451}'..='\u{45c}' => true,
-        '\u{45e}' | '\u{45f}' | '\u{490}'..='\u{49d}' | '\u{4a0}'..='\u{4a5}' => true,
-        '\u{4aa}' | '\u{4ab}' | '\u{4ae}'..='\u{4b3}' | '\u{4b6}'..='\u{4bb}' => true,
-        '\u{4d0}'..='\u{4d9}' | '\u{4e2}'..='\u{4eb}' | '\u{4ee}'..='\u{4f5}' => true,
-        _ => false,
-    }
+    matches!(c,
+        ' ' | '-' | '\'' | '.' | '!' | '?' | '&'
+        | '0'..='9' | 'A'..='Z' | 'a'..='z'
+        | 'А'..='я' | 'ё' | 'Ё')
 }
 
 /// A name as it will be kept: only letters that can be drawn, single spaces, not too long. Nothing left = no name.

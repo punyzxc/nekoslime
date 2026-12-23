@@ -2,12 +2,13 @@
 use crate::{
     Screen,
     cats::{Cats, LightCamera},
-    collection::Collection,
+    collection::{Collection, Gallery},
     game::{Game, Library},
     materials::JellyMaterial,
     scene::MainCamera,
     settings::Prefs,
     start::{Options, Store},
+    visitor::Visitor,
 };
 use bevy::{
     diagnostic::DiagnosticsStore,
@@ -21,7 +22,7 @@ use bevy::{
     render::{
         diagnostic::RenderDiagnosticsPlugin,
         renderer::RenderAdapterInfo,
-        view::screenshot::{Screenshot, save_to_disk},
+        view::screenshot::{Screenshot, ScreenshotCaptured, save_to_disk},
     },
     window::{PrimaryWindow, WindowEvent},
 };
@@ -106,14 +107,15 @@ fn work_ends(mut m: ResMut<Meter>) {
 
 /// How long the graphics card works on a frame.
 #[derive(SystemParam)]
-struct Card<'w, 's> {
+pub struct Card<'w, 's> {
     diagnostics: Res<'w, DiagnosticsStore>,
     prefs: Res<'w, Prefs>,
     jellies: Query<'w, 's, &'static ViewVisibility, With<MeshMaterial3d<JellyMaterial>>>,
 }
 
 impl Card<'_, '_> {
-    fn time(&self) -> f64 {
+    /// Milliseconds of the card for one frame.
+    pub fn time(&self) -> f64 {
         // see-through bodies are drawn in layers, never more of them than bodies
         let bodies = self.jellies.iter().filter(|v| v.get()).count();
         let layers = (self.prefs.video.jelly_layers as usize).min(bodies);
@@ -213,6 +215,12 @@ enum Step {
     Bench(f32),
     Expect(String, String),
     Size(u32, u32),
+    /// Pictures without the interface.
+    Bare,
+    /// All portraits in one picture with a clear background.
+    Portraits(String),
+    /// The green cat comes by this way.
+    Visit(usize),
     /// The game goes so many times faster; the robot itself does not.
     Pace(f32),
     Quit,
@@ -322,6 +330,11 @@ impl Robot {
                     let (w, h) = value.split_once('x').ok_or(format!("{part}: WxH"))?;
                     steps.push_back(Step::Size(number(w)? as u32, number(h)? as u32));
                 }
+                "bare" => steps.push_back(Step::Bare),
+                "portraits" => steps.push_back(Step::Portraits(value.to_owned())),
+                "visit" => steps.push_back(Step::Visit(
+                    value.parse().map_err(|e| format!("{value}: {e}"))?,
+                )),
                 "pace" => steps.push_back(Step::Pace(number(value)?)),
                 "quit" => steps.push_back(Step::Quit),
                 _ => return Err(format!("the robot does not know `{part}`")),
@@ -358,7 +371,14 @@ fn robot(
     mut window: Single<(Entity, &mut Window), With<PrimaryWindow>>,
     camera: Single<(&Camera, &GlobalTransform), With<MainCamera>>,
     named: Query<(&Name, &UiGlobalTransform, &InheritedVisibility)>,
-    (game, cats, library, collection): (Res<Game>, Res<Cats>, Res<Library>, Res<Collection>),
+    (game, cats, library, collection, mut gallery, mut visitor): (
+        Res<Game>,
+        Res<Cats>,
+        Res<Library>,
+        Res<Collection>,
+        ResMut<Gallery>,
+        ResMut<Visitor>,
+    ),
     mut meter: ResMut<Meter>,
     card: Card,
     adapter: Res<RenderAdapterInfo>,
@@ -562,6 +582,34 @@ fn robot(
                 window.resolution.set_physical_resolution(*w, *h);
                 true
             }
+            Step::Bare => {
+                commands.insert_resource(BareScene);
+                true
+            }
+            Step::Visit(route) => {
+                visitor.call(*route);
+                true
+            }
+            Step::Portraits(name) => {
+                if let Some(dir) = &options.shots {
+                    gallery.again();
+                    let file = dir.join(format!("{name}.png"));
+                    commands
+                        .spawn(Screenshot::image(gallery.picture.clone()))
+                        .observe(move |shot: On<ScreenshotCaptured>| {
+                            // the usual way to disk drops the clear background
+                            match shot.image.clone().try_into_dynamic() {
+                                Ok(picture) => {
+                                    if let Err(e) = picture.to_rgba8().save(&file) {
+                                        error!("{}: {e}", file.display());
+                                    }
+                                }
+                                Err(e) => error!("portraits: {e}"),
+                            }
+                        });
+                }
+                true
+            }
             Step::Pace(speed) => {
                 game_time.set_relative_speed(*speed);
                 true
@@ -604,8 +652,29 @@ fn robot(
     }
 }
 
+/// Only the scene is drawn, for pictures.
+#[derive(Resource)]
+struct BareScene;
+
+fn undress(
+    mut roots: Query<(&mut Visibility, Option<&GlobalZIndex>), (With<Node>, Without<ChildOf>)>,
+) {
+    for (mut visible, z) in &mut roots {
+        // the scene itself hangs behind everything else
+        if z.is_none_or(|z| z.0 >= 0) {
+            visible.set_if_neq(Visibility::Hidden);
+        }
+    }
+}
+
 pub fn plugin(app: &mut App) {
     app.init_resource::<Meter>()
+        .add_systems(
+            PostUpdate,
+            undress
+                .run_if(resource_exists::<BareScene>)
+                .before(bevy::camera::visibility::VisibilitySystems::VisibilityPropagate),
+        )
         .add_plugins(RenderDiagnosticsPlugin)
         .add_systems(First, frame_starts)
         .add_systems(Last, work_ends)

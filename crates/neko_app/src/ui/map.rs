@@ -1,18 +1,25 @@
-//! The map: a card with the levels of the island in front, and signs over the islands that are still asleep.
+//! The map: a page of the album where every finished level leaves a cat, and labels of the islands that are still asleep.
 use super::{
-    Paint,
-    home::{EDGE, corner},
-    widgets::{COLUMNS, Does, First, Icon, SOFT, Start, Tile, WARM, back, button},
+    paper::{
+        CUSTARD, Hue, Icon, Ink, Paint, Slap, TOMATO, button, cat_sticker, ghost, page, printed,
+        row, shade, sheets, space, sticker,
+    },
+    widgets::{COLUMNS, Does, First, LEFT, Start, Tile, back, corner},
 };
 use crate::{
+    collection::Gallery,
     game::{Act, Game, Library},
-    isles::Signs,
+    hand::Pointer,
+    isles::{Raised, Spot, Spots},
+    materials::Stuck,
     scene::MainCamera,
+    sound::Sound,
 };
 use bevy::{
     input_focus::{InputFocus, tab_navigation::TabGroup},
     picking::hover::Hovered,
     prelude::*,
+    ui::BoxShadow,
 };
 
 #[derive(Component)]
@@ -23,25 +30,48 @@ pub struct Cell(usize);
 /// Tells which level the player is looking at.
 #[derive(Component)]
 pub struct Caption;
+/// The label of a sleeping island. It is there only while the pointer is over it.
 #[derive(Component)]
 pub struct Sign(String);
 
-const TILE: Vec2 = Vec2::new(98., 84.);
-const GAP: f32 = 8.;
+const TILE: f32 = 116.;
+const GAP: f32 = 14.;
+
+/// Who is stuck on the page for every level: one of its guests, everybody only once if it is possible.
+fn mascots(library: &Library, levels: &[usize]) -> Vec<usize> {
+    let mut used = vec![];
+    for (i, level) in levels.iter().enumerate() {
+        let guests: Vec<_> = library.levels[*level]
+            .guests
+            .iter()
+            .map(|g| g.cat)
+            .collect();
+        let fresh = guests.iter().find(|c| !used.contains(*c));
+        used.push(*fresh.unwrap_or(&guests[i % guests.len()]));
+    }
+    used
+}
 
 pub fn open(
     mut commands: Commands,
     paint: Res<Paint>,
     library: Res<Library>,
     game: Res<Game>,
-    signs: Res<Signs>,
+    gallery: Res<Gallery>,
+    mut stuck: ResMut<Assets<Stuck>>,
+    mut images: ResMut<Assets<Image>>,
 ) {
     let world = &library.levels[game.level].world;
     let Some(chapter) = library.chapters.iter().find(|c| c.id == *world) else {
         return;
     };
     let levels: Vec<_> = library.levels_of(world).collect();
+    let cats = mascots(&library, &levels);
     let now = game.upcoming(&library);
+    let paws: u32 = levels
+        .iter()
+        .map(|l| u32::from(game.progress(&library, *l).stars))
+        .sum();
     commands
         .spawn((
             Map,
@@ -55,241 +85,209 @@ pub fn open(
             Pickable::IGNORE,
         ))
         .with_children(|p| {
-            for sleeper in &library.chapters {
-                if signs.0.contains_key(&sleeper.id)
-                    && library.levels_of(&sleeper.id).next().is_none()
-                {
-                    sign(p, &paint, &sleeper.id, &sleeper.name);
-                }
-            }
             corner(p, &paint);
             p.spawn((
                 Node {
                     position_type: PositionType::Absolute,
-                    left: percent(EDGE),
-                    height: percent(100),
-                    align_items: AlignItems::Center,
+                    left: px(LEFT),
+                    top: px(276),
+                    padding: UiRect::new(px(30), px(30), px(24), px(22)),
+                    flex_direction: FlexDirection::Column,
+                    row_gap: px(16),
+                    border_radius: BorderRadius::all(px(36)),
                     ..default()
                 },
-                Pickable::IGNORE,
+                page(),
             ))
             .with_children(|p| {
-                p.spawn((
-                    Node {
-                        padding: UiRect::all(px(18)),
-                        flex_direction: FlexDirection::Column,
-                        row_gap: px(14),
-                        ..default()
-                    },
-                    paint.panel(),
-                ))
-                .with_children(|p| {
-                    let stars: u32 = levels
-                        .iter()
-                        .map(|l| u32::from(game.progress(&library, *l).stars))
-                        .sum();
-                    let all = levels.len() * 3;
-                    title(p, &paint, &chapter.name, &format!("{stars} из {all}"));
-                    grid(p, &paint, &library, &game, &levels, now);
-                    footer(p, &paint);
+                p.spawn(paint.dots());
+                p.spawn(row(10.)).with_children(|p| {
+                    p.spawn(paint.bold(&chapter.name, 38., Hue::Word));
+                    p.spawn(space());
+                    p.spawn(paint.icon(Icon::Paw, 26., TOMATO));
+                    p.spawn(paint.bold(&paws.to_string(), 24., Hue::Word));
+                    let all = format!("из {}", levels.len() * 3);
+                    p.spawn(paint.text(&all, 24., Hue::Soft));
+                });
+                for (r, line) in levels.chunks(COLUMNS).enumerate() {
+                    p.spawn(row(GAP)).with_children(|p| {
+                        for (c, level) in line.iter().enumerate() {
+                            let place = r * COLUMNS + c;
+                            let number = (place + 1).to_string();
+                            let progress = game.progress(&library, *level);
+                            let wait = 0.05 + 0.025 * place as f32;
+                            if !game.is_open(&library, *level) {
+                                p.spawn((tile(), Pickable::IGNORE)).with_children(|p| {
+                                    let mut n = p.spawn(paint.bold(&number, 34., Hue::Word));
+                                    n.insert(Ink(Hue::Word, 0.26));
+                                });
+                                continue;
+                            }
+                            let is_now = *level == now;
+                            let cut = if is_now {
+                                sticker(CUSTARD, 28., -2.)
+                            } else {
+                                printed(28.)
+                            };
+                            let name = format!("Уровень {number}");
+                            let mut it = button(p, tile(), cut, name, wait, |p| {
+                                if is_now {
+                                    p.spawn(paint.bold(&number, 48., CUSTARD.ink()));
+                                } else if progress.solved {
+                                    let tilt = [-4., 3., -2., 4.][place % 4];
+                                    let cat = cats[place];
+                                    p.spawn((
+                                        cat_sticker(&gallery, &mut stuck, cat, 100.),
+                                        Slap::new(tilt, wait, false),
+                                    ));
+                                    paint.paws(p, progress.stars, 18., TOMATO, Hue::Word);
+                                } else {
+                                    let size = Vec2::splat(TILE - 6.);
+                                    let empty = ghost(&mut images, size, 26.);
+                                    p.spawn((empty, Pickable::IGNORE)).with_children(|p| {
+                                        let mut n = p.spawn(paint.bold(&number, 40., Hue::Word));
+                                        n.insert(Ink(Hue::Word, 0.60));
+                                    });
+                                }
+                            });
+                            it.insert((Does(Act::Level(*level as u8)), Cell(*level), Tile(place)));
+                            if is_now {
+                                it.insert((First, Start));
+                            }
+                        }
+                    });
+                }
+                p.spawn(row(9.)).with_children(|p| {
+                    p.spawn((paint.bold("", 23., Hue::Word), Caption));
+                    p.spawn(space());
+                    paint.key(p, "← ↑ ↓ →");
+                    paint.key(p, "Enter");
                 });
             });
             back(p, &paint);
         });
 }
 
-fn row(gap: f32) -> impl Bundle {
-    (
-        Node {
-            width: percent(100),
-            align_items: AlignItems::Center,
-            column_gap: px(gap),
-            ..default()
-        },
-        Pickable::IGNORE,
-    )
-}
-
-fn space() -> impl Bundle {
-    (
-        Node {
-            flex_grow: 1.,
-            ..default()
-        },
-        Pickable::IGNORE,
-    )
-}
-
-fn title(p: &mut ChildSpawnerCommands, paint: &Paint, name: &str, stars: &str) {
-    p.spawn((
-        Node {
-            width: percent(100),
-            padding: UiRect::new(px(8), px(8), px(4), px(0)),
-            align_items: AlignItems::Center,
-            column_gap: px(8),
-            ..default()
-        },
-        Pickable::IGNORE,
-    ))
-    .with_children(|p| {
-        p.spawn(paint.text(name, 29., 700, 1.));
-        p.spawn(space());
-        p.spawn(paint.icon(Icon::Star, 22.));
-        p.spawn(paint.text(stars, 19., 600, 0.92));
-    });
-}
-
-fn grid(
-    p: &mut ChildSpawnerCommands,
-    paint: &Paint,
-    library: &Library,
-    game: &Game,
-    levels: &[usize],
-    now: usize,
-) {
-    p.spawn((
-        Node {
-            flex_direction: FlexDirection::Column,
-            row_gap: px(GAP),
-            ..default()
-        },
-        Pickable::IGNORE,
-    ))
-    .with_children(|p| {
-        for (r, line) in levels.chunks(COLUMNS).enumerate() {
-            p.spawn(row(GAP)).with_children(|p| {
-                for (c, level) in line.iter().enumerate() {
-                    let place = r * COLUMNS + c;
-                    tile(p, paint, library, game, place, *level, *level == now);
-                }
-            });
-        }
-    });
-}
-
-fn tile(
-    p: &mut ChildSpawnerCommands,
-    paint: &Paint,
-    library: &Library,
-    game: &Game,
-    place: usize,
-    level: usize,
-    now: bool,
-) {
-    let node = Node {
-        width: px(TILE.x),
-        height: px(TILE.y),
+fn tile() -> Node {
+    Node {
+        width: px(TILE),
+        height: px(TILE),
         flex_direction: FlexDirection::Column,
         align_items: AlignItems::Center,
         justify_content: JustifyContent::Center,
-        row_gap: px(5),
-        border_radius: BorderRadius::all(px(18)),
+        row_gap: px(2),
         ..default()
-    };
-    let number = (place + 1).to_string();
-    if !game.is_open(library, level) {
-        p.spawn((node, Pickable::IGNORE)).with_children(|p| {
-            p.spawn(paint.icon(Icon::Lock, 24.));
-            p.spawn(paint.text(&number, 16., 600, 0.55));
-        });
+    }
+}
+
+/// The island under the pointer rises to meet it, and a sleeping one tells its name.
+pub fn point_out(
+    mut commands: Commands,
+    pointer: Pointer,
+    buttons: Res<ButtonInput<MouseButton>>,
+    camera: Single<(&Camera, &GlobalTransform), With<MainCamera>>,
+    (spots, mut raised): (Res<Spots>, ResMut<Raised>),
+    library: Res<Library>,
+    paint: Res<Paint>,
+    mut signs: Query<(Entity, &Sign, &mut Node)>,
+    maps: Query<Entity, With<Map>>,
+    mut sounds: MessageWriter<Sound>,
+) {
+    let (camera, eye) = *camera;
+    let on_screen = |at: Vec3| camera.world_to_ndc(eye, at).map(Vec3::truncate);
+    let hand = pointer.ndc().filter(|_| !pointer.over_interface());
+    let under = hand.and_then(|hand| {
+        // where two of them overlap, the one whose middle is closer is meant
+        let away = |spot: &Spot| {
+            let (mut low, mut high) = (Vec2::MAX, Vec2::MIN);
+            for i in 0..8 {
+                let pick = |bit: usize| (i >> bit & 1) as f32;
+                let part = Vec3::new(pick(0), pick(1), pick(2));
+                let corner = on_screen(spot.low + (spot.high - spot.low) * part)?;
+                (low, high) = (low.min(corner), high.max(corner));
+            }
+            let far = (hand - (low + high) / 2.) / ((high - low) / 2.);
+            Some(far.abs().max_element()).filter(|far| *far < 1.)
+        };
+        let all = spots.0.iter().filter_map(|it| Some((it, away(it.1)?)));
+        all.min_by(|a, b| a.1.total_cmp(&b.1)).map(|(it, _)| it)
+    });
+    let island = under.map(|(_, spot)| spot.island);
+    if raised.who != island {
+        raised.who = island;
+    }
+    if let Some(island) = island
+        && buttons.just_pressed(MouseButton::Left)
+    {
+        raised.push(island);
+        sounds.write(Sound::Press);
+    }
+    let asleep = under.filter(|(id, _)| library.levels_of(id).next().is_none());
+    let place = asleep.and_then(|(id, spot)| {
+        let part = |up: f32| {
+            let middle = (spot.low + spot.high) / 2.;
+            on_screen(middle + Vec3::Y * (spot.high.y - spot.low.y) * up)
+        };
+        // over the island, or right on it when it touches the edge of the window
+        let at = part(0.62).filter(|at| at.y < 0.76).or(part(0.0))?;
+        let y = 50. - 50. * at.y;
+        Some((id, percent(50. + 50. * at.x), percent(y)))
+    });
+    let mut hangs = false;
+    for (e, sign, mut node) in &mut signs {
+        match place {
+            Some((id, left, top)) if *id == sign.0 => {
+                hangs = true;
+                if (node.left, node.top) != (left, top) {
+                    (node.left, node.top) = (left, top);
+                }
+            }
+            _ => commands.entity(e).despawn(),
+        }
+    }
+    let (Some((id, left, top)), false, Ok(map)) = (place, hangs, maps.single()) else {
         return;
-    }
-    let mut tile = p.spawn((
-        node,
-        button(if now { WARM } else { SOFT }, 18.),
-        Does(Act::Level(level as u8)),
-        Cell(level),
-        Tile(place),
-        Name::new(format!("Уровень {number}")),
-    ));
-    if now {
-        tile.insert((First, Start));
-    }
-    tile.with_children(|p| {
-        p.spawn(paint.text(&number, 27., 700, 1.));
-        paint.stars(p, game.progress(library, level).stars, 17.);
-    });
-}
-
-fn footer(p: &mut ChildSpawnerCommands, paint: &Paint) {
-    p.spawn((
-        Node {
-            width: percent(100),
-            padding: UiRect::axes(px(8), px(2)),
-            align_items: AlignItems::Center,
-            column_gap: px(9),
-            ..default()
-        },
-        Pickable::IGNORE,
-    ))
-    .with_children(|p| {
-        p.spawn((paint.text("", 19., 620, 1.), Caption));
-        p.spawn(space());
-        paint.key(p, "← ↑ ↓ →");
-        paint.key(p, "Enter");
-    });
-}
-
-/// Hangs by its middle: the outer node is a point, the pane grows around it.
-fn sign(p: &mut ChildSpawnerCommands, paint: &Paint, id: &str, name: &str) {
-    p.spawn((
-        Sign(id.to_owned()),
-        Node {
-            position_type: PositionType::Absolute,
-            width: px(0),
-            height: px(0),
-            align_items: AlignItems::Center,
-            justify_content: JustifyContent::Center,
-            ..default()
-        },
-        Visibility::Hidden,
-        Pickable::IGNORE,
-    ))
-    .with_children(|p| {
+    };
+    let name = library.chapters.iter().find(|c| c.id == *id);
+    let name = name.map_or("", |c| c.name.as_str());
+    // hangs by its middle: the outer node is a point, the label grows around it
+    commands.entity(map).with_children(|p| {
         p.spawn((
+            Sign(id.clone()),
             Node {
-                height: px(40),
-                flex_shrink: 0.,
-                padding: UiRect::new(px(11), px(15), px(0), px(0)),
+                position_type: PositionType::Absolute,
+                left,
+                top,
+                width: px(0),
+                height: px(0),
                 align_items: AlignItems::Center,
-                column_gap: px(8),
+                justify_content: JustifyContent::Center,
                 ..default()
             },
-            paint.small(),
             Pickable::IGNORE,
         ))
         .with_children(|p| {
-            p.spawn(paint.icon(Icon::Lock, 19.));
-            p.spawn(paint.text(name, 17., 640, 1.));
-            p.spawn(paint.text("скоро", 16., 500, 0.75));
+            p.spawn((
+                Node {
+                    flex_shrink: 0.,
+                    padding: UiRect::axes(px(22), px(10)),
+                    flex_direction: FlexDirection::Column,
+                    align_items: AlignItems::Center,
+                    border: UiRect::all(px(6)),
+                    border_radius: BorderRadius::all(px(24)),
+                    ..default()
+                },
+                BoxShadow::new(shade(0.30), px(0), px(6), px(0), px(10)),
+                Slap::new(-2., 0., false),
+                Pickable::IGNORE,
+            ))
+            .with_children(|p| {
+                sheets(p, Hue::Paper, 24., 6.);
+                p.spawn(paint.bold(name, 28., Hue::Word));
+                p.spawn(paint.text("ещё спит", 20., Hue::Soft));
+            });
         });
     });
-}
-
-/// Keeps the signs over their islands in any window.
-pub fn hang_signs(
-    marks: Res<Signs>,
-    camera: Single<(&Camera, &GlobalTransform), With<MainCamera>>,
-    mut signs: Query<(&Sign, &mut Node, &mut Visibility)>,
-) {
-    let (camera, eye) = *camera;
-    for (sign, mut node, mut visible) in &mut signs {
-        let spot = marks
-            .0
-            .get(&sign.0)
-            .and_then(|at| camera.world_to_ndc(eye, *at));
-        if let Some(at) = spot {
-            let (left, top) = (percent(50. + 50. * at.x), percent(50. - 50. * at.y));
-            if (node.left, node.top) != (left, top) {
-                (node.left, node.top) = (left, top);
-            }
-        }
-        visible.set_if_neq(if spot.is_some() {
-            Visibility::Inherited
-        } else {
-            Visibility::Hidden
-        });
-    }
 }
 
 /// Writes the name of the level under the pointer, or of the one chosen with the keys.

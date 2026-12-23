@@ -93,6 +93,9 @@ pub struct Surface {
 }
 
 impl MaterialExtension for Surface {
+    fn vertex_shader() -> ShaderRef {
+        "shaders/edge.wesl".into()
+    }
     fn fragment_shader() -> ShaderRef {
         "shaders/surface.wesl".into()
     }
@@ -107,6 +110,11 @@ pub struct DecorLook {
     pub at: Vec4,
     /// The main colour by day.
     pub day: Vec4,
+    /// Light from above and from the floor, by night and by day.
+    pub up: Vec4,
+    pub low: Vec4,
+    pub up_day: Vec4,
+    pub low_day: Vec4,
 }
 
 /// Things that stand around in a place.
@@ -129,6 +137,9 @@ pub struct Decor {
 }
 
 impl MaterialExtension for Decor {
+    fn vertex_shader() -> ShaderRef {
+        "shaders/edge.wesl".into()
+    }
     fn fragment_shader() -> ShaderRef {
         "shaders/decor.wesl".into()
     }
@@ -162,7 +173,7 @@ impl Material for LightBake {
     }
 }
 
-/// Steam and dust. `look`: 0 steam or 1 dust, unused, aspect of the picture.
+/// What hangs in the air. `look`: 0 steam, 1 dust or 2 rays of the sun and the moon, how strong, aspect of the picture.
 #[derive(Asset, AsBindGroup, TypePath, Debug, Clone)]
 pub struct Air {
     #[uniform(0)]
@@ -170,6 +181,8 @@ pub struct Air {
     #[texture(1)]
     #[sampler(2)]
     pub noise: Handle<Image>,
+    #[storage(3, read_only)]
+    pub sky: Handle<ShaderBuffer>,
 }
 
 impl Material for Air {
@@ -187,53 +200,27 @@ impl Material for Air {
     }
 }
 
-/// `shape`: corner radius, blur and bend in pixels, icon number (0 = a pane of glass). `screen`: size of the window.
+/// `place`: where the cat is in the picture; `form`: air around it, width of the edge, height by width.
 #[derive(Clone, Copy, Default, ShaderType, Debug)]
-pub struct GlassLook {
-    pub tint: Vec4,
-    pub shape: Vec4,
-    pub screen: Vec4,
+pub struct StuckLook {
+    pub place: Vec4,
+    pub cut: Vec4,
+    pub form: Vec4,
 }
 
-/// Liquid glass of the interface: bends and blurs the picture behind it. Icons are drawn by the same shader.
+/// A cat cut out of the picture with all portraits, see `sticker.wesl`.
 #[derive(Asset, AsBindGroup, TypePath, Debug, Clone)]
-pub struct Glass {
+pub struct Stuck {
     #[uniform(0)]
-    pub look: GlassLook,
+    pub look: StuckLook,
     #[texture(1)]
     #[sampler(2)]
-    pub scene: Handle<Image>,
+    pub picture: Handle<Image>,
 }
 
-impl UiMaterial for Glass {
+impl UiMaterial for Stuck {
     fn fragment_shader() -> ShaderRef {
-        "shaders/glass.wesl".into()
-    }
-}
-
-#[derive(Clone, Copy, Default, ShaderType, Debug)]
-pub struct LogoLook {
-    /// Seconds, day.
-    pub now: Vec4,
-    /// Where the pointer is inside the picture and how strongly it presses.
-    pub hand: Vec4,
-}
-
-/// The living name of the game, see `logo.wesl`.
-#[derive(Asset, AsBindGroup, TypePath, Debug, Clone)]
-pub struct Logo {
-    #[uniform(0)]
-    pub look: LogoLook,
-    #[texture(1)]
-    #[sampler(2)]
-    pub night: Handle<Image>,
-    #[texture(3)]
-    pub day: Handle<Image>,
-}
-
-impl UiMaterial for Logo {
-    fn fragment_shader() -> ShaderRef {
-        "shaders/logo.wesl".into()
+        "shaders/sticker.wesl".into()
     }
 }
 
@@ -244,7 +231,6 @@ pub fn plugin(app: &mut App) {
         MaterialPlugin::<DecorMaterial>::default(),
         MaterialPlugin::<LightBake>::default(),
         MaterialPlugin::<Air>::default(),
-        UiMaterialPlugin::<Glass>::default(),
-        UiMaterialPlugin::<Logo>::default(),
+        UiMaterialPlugin::<Stuck>::default(),
     ));
 }

@@ -79,7 +79,8 @@ impl Travel {
 
     /// The first arrival: the curtain is already down.
     pub fn arrive(&mut self) {
-        (self.dark, self.wait) = (1., 2);
+        // long enough for the reflections to be ready as well
+        (self.dark, self.wait) = (1., 18);
     }
 
     /// Nobody touches anything while the scene changes.

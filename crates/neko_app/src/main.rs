@@ -21,6 +21,7 @@ mod stage;
 mod start;
 mod ui;
 mod view;
+mod visitor;
 
 use bevy::{
     asset::AssetPlugin,
@@ -183,11 +184,15 @@ fn main() -> ExitCode {
         .init_resource::<view::View>()
         .init_resource::<stage::Travel>()
         .init_resource::<collection::Collection>()
+        .init_resource::<visitor::Visitor>()
         .init_state::<Screen>()
         .init_state::<Panel>()
         .add_message::<game::Act>()
         .add_message::<sound::Sound>()
-        .add_systems(Startup, (build, ui::prepare, sound::load).chain())
+        .add_systems(
+            Startup,
+            (settings::few_lamps, ui::prepare, build, sound::load).chain(),
+        )
         .add_systems(
             StateTransition,
             stage::show_place.after(bevy::state::state::StateTransitionSystems::EnterSchedules),
@@ -233,7 +238,13 @@ fn main() -> ExitCode {
                         .chain()
                         .run_if(stage::on(Place::Table)),
                     cats::stop_baking.run_if(not(stage::on(Place::Table))),
-                    (room::seat_cats, room::advance, place::sway)
+                    (
+                        room::seat_cats,
+                        room::advance,
+                        visitor::tease,
+                        visitor::visit,
+                        place::sway,
+                    )
                         .chain()
                         .run_if(stage::on(Place::Room)),
                     place::float.run_if(stage::on(Place::Isles)),
@@ -250,7 +261,11 @@ fn main() -> ExitCode {
         )
         .add_systems(
             Update,
-            scene::freeze_reflections.run_if(not(in_state(Screen::Loading))),
+            (
+                scene::keep_reflections,
+                scene::hang_mirrors.run_if(resource_exists::<scene::Mirrors>),
+                settings::save_light,
+            ),
         );
     match app.run() {
         AppExit::Success => ExitCode::SUCCESS,
@@ -301,7 +316,6 @@ fn build(
     mut bakes: ResMut<Assets<materials::LightBake>>,
     mut decor: ResMut<Assets<materials::DecorMaterial>>,
 ) {
-    ui::curtain(&mut commands);
     let mut cats = cats::Cats::new(&mut buffers);
     cats.invite(
         &library,
@@ -356,6 +370,7 @@ fn build(
         room,
         &things,
         &textures,
+        &sky,
         &pals,
         &mut meshes,
         &mut jelly,
@@ -363,19 +378,29 @@ fn build(
     );
     let map = place::PlaceFile::read(&folder.0, "isles").unwrap_or_else(|e| or_stop(e));
     let root = Place::Isles.root(&mut commands);
-    map.build(
+    let islands = map
+        .build(
+            &mut commands,
+            root,
+            &folder.0,
+            &textures,
+            &sky,
+            &pals.buffer,
+            &|_| f32::MAX,
+            &mut meshes,
+            &mut decor,
+        )
+        .unwrap_or_else(|e| or_stop(e));
+    isles::build(
         &mut commands,
         root,
-        &folder.0,
+        &map,
+        &islands,
         &textures,
         &sky,
-        &pals.buffer,
-        &|_| f32::MAX,
         &mut meshes,
-        &mut decor,
-    )
-    .unwrap_or_else(|e| or_stop(e));
-    isles::build(&mut commands, root, &map, &textures, &mut meshes, &mut airs);
+        &mut airs,
+    );
     let gallery = collection::Gallery::new(
         &mut commands,
         &library.cats,

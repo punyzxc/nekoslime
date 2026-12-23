@@ -1,25 +1,32 @@
-//! The settings: every part of the picture and every volume on its own.
+//! The settings: a page on the left with every part of the picture and every volume on its own, while the scene beside it shows what changes.
 use super::{
-    Paint,
-    panels::backdrop,
-    widgets::{Does, Icon, Ink, QUIET, SOFT, Tone, WARM, button},
+    paper::{
+        Chosen, Hue, Ink, Paint, Painted, Skin, SlideIn, TOMATO, button, page, printed, shade,
+        sheets, sticker,
+    },
+    widgets::{Does, First},
 };
 use crate::{
     Panel,
     game::Act,
-    look::IVORY,
+    probe::Card,
     settings::{Prefs, Sizes},
     sound::Sound,
 };
 use bevy::{
+    input_focus::{
+        FocusCause, InputFocus, InputFocusVisible,
+        tab_navigation::{TabGroup, TabIndex},
+    },
     picking::hover::Hovered,
     prelude::*,
+    ui::BoxShadow,
     ui_widgets::{
         Activate, Slider, SliderRange, SliderStep, SliderThumb, SliderValue, TrackClick,
         ValueChange,
     },
 };
-use neko_storage::{GlassTone, Msaa, Quality, ScreenMode, Settings, Shadows, TimeOfDay};
+use neko_storage::{Msaa, PaperTone, Quality, ScreenMode, Settings, Shadows, TimeOfDay};
 
 #[derive(Resource, Clone, Copy, PartialEq, Eq, Default)]
 pub enum Tab {
@@ -42,7 +49,7 @@ enum Kind {
         get: fn(&Settings) -> usize,
         set: fn(&mut Settings, usize),
     },
-    /// Resolutions of this monitor, and its own one.
+    /// Resolutions of this monitor.
     Size,
     Percent {
         from: u32,
@@ -58,7 +65,7 @@ struct Row {
     kind: Kind,
 }
 
-const OFF_ON: &[&str] = &["Выкл", "Вкл"];
+const NO_YES: &[&str] = &["Нет", "Да"];
 const LIMITS: [u32; 5] = [30, 60, 120, 144, 0];
 const LAYERS: [u32; 4] = [1, 2, 4, 8];
 
@@ -68,7 +75,7 @@ macro_rules! switch {
             label: $label,
             note: $note,
             kind: Kind::Choice {
-                names: OFF_ON,
+                names: NO_YES,
                 get: |s| usize::from(s.$($field).+),
                 set: |s, v| s.$($field).+ = v == 1,
             },
@@ -76,10 +83,10 @@ macro_rules! switch {
     };
 }
 macro_rules! volume {
-    ($label:literal, $field:ident) => {
+    ($label:literal, $note:literal, $field:ident) => {
         Row {
             label: $label,
-            note: "",
+            note: $note,
             kind: Kind::Percent {
                 from: 0,
                 step: 5,
@@ -93,7 +100,7 @@ macro_rules! volume {
 static SCREEN: &[Row] = &[
     Row {
         label: "Время в комнате",
-        note: "N",
+        note: "Ночь, день или как за твоим окном. Меняется и клавишей N",
         kind: Kind::Choice {
             names: &["Ночь", "День", "По часам"],
             get: |s| s.time as usize,
@@ -107,34 +114,34 @@ static SCREEN: &[Row] = &[
         },
     },
     Row {
-        label: "Стекло",
-        note: "панели и кнопки",
+        label: "Бумага",
+        note: "Цвет страниц: сам по себе, синий или кремовый",
         kind: Kind::Choice {
-            names: &["Под время", "Тёмное", "Прозрачное"],
-            get: |s| s.glass as usize,
+            names: &["Как время", "Синяя", "Кремовая"],
+            get: |s| s.paper as usize,
             set: |s, v| {
-                s.glass = match v {
-                    0 => GlassTone::Auto,
-                    1 => GlassTone::Dark,
-                    _ => GlassTone::Clear,
+                s.paper = match v {
+                    0 => PaperTone::Auto,
+                    1 => PaperTone::Blue,
+                    _ => PaperTone::Cream,
                 }
             },
         },
     },
     Row {
-        label: "Имена над котиками",
-        note: "если задержать мышь",
+        label: "Имена котиков",
+        note: "Имя появляется, если задержать мышь над котиком",
         kind: Kind::Choice {
-            names: OFF_ON,
+            names: NO_YES,
             get: |s| usize::from(!s.hide_names),
             set: |s, v| s.hide_names = v == 0,
         },
     },
     Row {
         label: "Режим экрана",
-        note: "F11",
+        note: "Без рамки удобно переключаться между окнами. Клавиша F11",
         kind: Kind::Choice {
-            names: &["В окне", "Без рамки", "Полный экран"],
+            names: &["В окне", "Без рамки", "Полный"],
             get: |s| s.video.mode as usize,
             set: |s, v| {
                 s.video.mode = match v {
@@ -147,15 +154,19 @@ static SCREEN: &[Row] = &[
     },
     Row {
         label: "Разрешение",
-        note: "",
+        note: "Меньше точек: легче видеокарте, но картинка мягче",
         kind: Kind::Size,
     },
-    switch!("Вертикальная синхронизация", "кадры не рвутся", video.vsync),
+    switch!(
+        "Вертикальная синхронизация",
+        "Кадры не рвутся, их не больше, чем показывает экран",
+        video.vsync
+    ),
     Row {
         label: "Предел кадров",
-        note: "",
+        note: "Чем ниже предел, тем тише и прохладнее компьютер",
         kind: Kind::Choice {
-            names: &["30", "60", "120", "144", "Без предела"],
+            names: &["30", "60", "120", "144", "Нет"],
             get: |s| {
                 let limit = s.video.fps_limit;
                 LIMITS.iter().position(|l| *l == limit).unwrap_or(4)
@@ -165,12 +176,12 @@ static SCREEN: &[Row] = &[
     },
     switch!(
         "Отдых без игры",
-        "меньше кадров, пока вас нет",
+        "Меньше кадров, пока ты не играешь",
         video.rest_when_idle
     ),
     switch!(
-        "Рисовать в отдельном потоке",
-        "после перезапуска",
+        "Отдельный поток",
+        "Игра и рисование на разных ядрах. Сработает после перезапуска",
         video.parallel
     ),
 ];
@@ -178,7 +189,7 @@ static SCREEN: &[Row] = &[
 static PICTURE: &[Row] = &[
     Row {
         label: "Качество",
-        note: "",
+        note: "Готовый набор. Каждую строку ниже можно менять отдельно",
         kind: Kind::Choice {
             names: &["Низкое", "Среднее", "Высокое"],
             get: |s| match s.video.quality() {
@@ -198,7 +209,7 @@ static PICTURE: &[Row] = &[
     },
     Row {
         label: "Чёткость сцены",
-        note: "",
+        note: "Сильнее всего помогает видеокарте. Страницы остаются чёткими",
         kind: Kind::Percent {
             from: 50,
             step: 5,
@@ -208,18 +219,18 @@ static PICTURE: &[Row] = &[
     },
     Row {
         label: "Сглаживание",
-        note: "",
+        note: "Ровные края у предметов",
         kind: Kind::Choice {
-            names: &["Выкл", "4×"],
+            names: &["Нет", "4×"],
             get: |s| s.video.msaa as usize,
             set: |s, v| s.video.msaa = if v == 0 { Msaa::Off } else { Msaa::X4 },
         },
     },
     Row {
         label: "Тени",
-        note: "",
+        note: "Мягкие тени легче для видеокарты",
         kind: Kind::Choice {
-            names: &["Выкл", "Мягче", "Чётче"],
+            names: &["Нет", "Мягкие", "Чёткие"],
             get: |s| s.video.shadows as usize,
             set: |s, v| {
                 s.video.shadows = match v {
@@ -232,7 +243,7 @@ static PICTURE: &[Row] = &[
     },
     Row {
         label: "Слои желе",
-        note: "сколько котиков видно друг сквозь друга",
+        note: "Сколько котиков видно друг сквозь друга",
         kind: Kind::Choice {
             names: &["1", "2", "4", "8"],
             get: |s| {
@@ -242,21 +253,33 @@ static PICTURE: &[Row] = &[
             set: |s, v| s.video.jelly_layers = LAYERS[v.min(3)],
         },
     },
-    switch!("Пузырьки", "", video.bubbles),
-    switch!("Размытие вдали", "", video.depth_of_field),
-    switch!("Сияние света", "", video.bloom),
-    switch!("Пар и пылинки", "", video.air),
-    switch!("Листья у края", "", video.foliage),
-    switch!("Размытие под стеклом", "", video.glass_blur),
+    switch!("Пузырьки", "Пузырьки внутри котиков", video.bubbles),
+    switch!(
+        "Мягкая даль",
+        "Дальние предметы в комнате и на островах размыты",
+        video.depth_of_field
+    ),
+    switch!("Сияние света", "Мягкий ореол у ламп и окон", video.bloom),
+    switch!(
+        "Пар и пылинки",
+        "Пар над кружкой и пылинки в воздухе",
+        video.air
+    ),
+    switch!(
+        "Лучи солнца и луны",
+        "Мягкий свет сквозь облака над островами",
+        video.rays
+    ),
+    switch!("Листья у края", "Ветки по краям стола", video.foliage),
 ];
 
 static SOUND: &[Row] = &[
-    volume!("Общая громкость", master),
-    volume!("Котики и кнопки", effects),
-    volume!("Вечер за окном", ambience),
+    volume!("Общая громкость", "Всё сразу", master),
+    volume!("Котики и кнопки", "Желе, мурчание и наклейки", effects),
+    volume!("Дождь за окном", "Слышен ночью", ambience),
     switch!(
         "Тишина в фоне",
-        "когда открыто другое окно",
+        "Игра молчит, когда открыто другое окно",
         audio.quiet_in_background
     ),
 ];
@@ -274,68 +297,117 @@ impl Tab {
 /// The button that opens a page of settings.
 #[derive(Component)]
 pub struct Opens(Tab);
-
 #[derive(Component)]
 pub struct List;
-/// The text with the value of a row.
+/// The line of a setting; the page tells about the one under the pointer.
+#[derive(Component)]
+pub struct Line(&'static Row);
+/// One of the values of a row.
+#[derive(Component)]
+pub struct Pick(&'static Row, usize);
+/// The text with the value of a slider.
 #[derive(Component)]
 pub struct Value(&'static Row);
-/// A button that moves a choice by one.
-#[derive(Component)]
-pub struct Step(&'static Row, i32);
 #[derive(Component)]
 pub struct Volume(&'static Row);
 /// The filled part of a slider.
 #[derive(Component)]
 pub struct Fill(&'static Row);
+#[derive(Component)]
+pub struct Note;
+/// Frames per second, and what the card needs for one.
+#[derive(Component)]
+pub enum Speed {
+    Frames,
+    Card,
+}
+/// Line and column of something the arrow keys can reach.
+#[derive(Component, Clone, Copy, PartialEq)]
+pub struct Spot(usize, usize);
 
-const TRACK: f32 = 190.;
-const THUMB: f32 = 18.;
+const WIDE: f32 = 860.;
+const LINE: f32 = 62.;
+const TRACK: f32 = 250.;
+const THUMB: f32 = 34.;
+const SIZES: usize = 3;
 
 pub fn open(mut commands: Commands, paint: Res<Paint>, mut tab: ResMut<Tab>) {
     commands
-        .spawn(backdrop(Panel::Settings, 0.26))
+        .spawn((
+            DespawnOnExit(Panel::Settings),
+            TabGroup::modal(),
+            Node {
+                position_type: PositionType::Absolute,
+                width: percent(100),
+                height: percent(100),
+                ..default()
+            },
+            GlobalZIndex(20),
+        ))
         .with_children(|p| {
             p.spawn((
                 Node {
+                    width: px(WIDE),
+                    height: percent(100),
                     flex_direction: FlexDirection::Column,
-                    padding: UiRect::new(px(30), px(30), px(24), px(22)),
-                    width: px(840),
-                    height: px(730),
+                    padding: UiRect::new(px(60), px(44), px(34), px(24)),
+                    border_radius: BorderRadius::right(px(44)),
                     ..default()
                 },
-                paint.panel(),
+                page(),
+                SlideIn::from(-WIDE - 40.),
             ))
             .with_children(|p| {
+                p.spawn(paint.dots());
                 p.spawn(Node {
                     align_items: AlignItems::Center,
-                    column_gap: px(6),
-                    margin: UiRect::bottom(px(16)),
+                    justify_content: JustifyContent::SpaceBetween,
                     ..default()
                 })
                 .with_children(|p| {
-                    p.spawn(Node {
-                        flex_grow: 1.,
+                    p.spawn(paint.bold("Настройки", 46., Hue::Word));
+                    let node = Node {
+                        height: px(62),
+                        padding: UiRect::horizontal(px(20)),
+                        align_items: AlignItems::Center,
+                        column_gap: px(14),
                         ..default()
-                    })
-                    .with_children(|p| {
-                        p.spawn(paint.text("Настройки", 30., 700, 1.));
-                    });
-                    for (tab, name) in TABS {
-                        p.spawn((
-                            Node {
-                                height: px(40),
-                                padding: UiRect::horizontal(px(18)),
-                                align_items: AlignItems::Center,
-                                ..default()
-                            },
-                            button(QUIET, 11.),
-                            Opens(tab),
-                            Name::new(name),
-                        ))
-                        .with_children(|p| {
-                            p.spawn(paint.text(name, 19., 600, 1.));
+                    };
+                    button(
+                        p,
+                        node,
+                        sticker(Hue::Deep, 24., 0.),
+                        "Готово",
+                        0.05,
+                        |p| {
+                            p.spawn(paint.bold("Готово", 23., Hue::Word));
+                            paint.key_on(p, "Esc", Hue::Paper, 1.);
+                        },
+                    )
+                    .insert((Does(Act::Back), Spot(0, TABS.len())));
+                });
+                p.spawn(Node {
+                    column_gap: px(12),
+                    margin: UiRect::axes(px(0), px(18)),
+                    ..default()
+                })
+                .with_children(|p| {
+                    for (i, (to, name)) in TABS.into_iter().enumerate() {
+                        let node = Node {
+                            height: px(60),
+                            padding: UiRect::horizontal(px(26)),
+                            align_items: AlignItems::Center,
+                            ..default()
+                        };
+                        let fill = if to == *tab { TOMATO } else { Hue::Deep };
+                        let wait = 0.08 + 0.05 * i as f32;
+                        let mut it = button(p, node, sticker(fill, 24., 0.), name, wait, |p| {
+                            p.spawn(paint.bold(name, 24., fill.ink()));
                         });
+                        it.insert((Opens(to), Spot(0, i)));
+                        if to == *tab {
+                            it.insert(First);
+                        }
                     }
                 });
                 p.spawn((
@@ -346,26 +418,38 @@ pub fn open(mut commands: Commands, paint: Res<Paint>, mut tab: ResMut<Tab>) {
                         ..default()
                     },
                 ));
-                p.spawn(Node {
-                    justify_content: JustifyContent::End,
-                    ..default()
-                })
+                p.spawn((
+                    Node {
+                        height: px(92),
+                        align_items: AlignItems::Center,
+                        justify_content: JustifyContent::SpaceBetween,
+                        column_gap: px(24),
+                        ..default()
+                    },
+                    Pickable::IGNORE,
+                ))
                 .with_children(|p| {
                     p.spawn((
                         Node {
-                            height: px(46),
-                            padding: UiRect::horizontal(px(24)),
-                            align_items: AlignItems::Center,
-                            column_gap: px(12),
+                            max_width: px(460),
                             ..default()
                         },
-                        button(WARM, 13.),
-                        Does(Act::Back),
-                        Name::new("Готово"),
+                        paint.text("", 21., Hue::Soft),
+                        Note,
+                    ))
+                    .insert(TextLayout::default());
+                    p.spawn((
+                        Node {
+                            flex_direction: FlexDirection::Column,
+                            align_items: AlignItems::End,
+                            flex_shrink: 0.,
+                            ..default()
+                        },
+                        Pickable::IGNORE,
                     ))
                     .with_children(|p| {
-                        p.spawn(paint.text("Готово", 20., 650, 1.));
-                        paint.key(p, "Esc");
+                        p.spawn((paint.bold("", 30., TOMATO), Speed::Frames));
+                        p.spawn((paint.text("", 21., Hue::Soft), Speed::Card));
                     });
                 });
             });
@@ -377,172 +461,226 @@ pub fn switch_tab(
     mut commands: Commands,
     tab: Res<Tab>,
     paint: Res<Paint>,
+    sizes: Res<Sizes>,
     list: Single<Entity, With<List>>,
-    mut tabs: Query<(&Opens, &mut Tone)>,
+    tabs: Query<(&Opens, &Children)>,
+    mut skins: Query<&mut Skin, With<Painted>>,
+    children: Query<&Children>,
+    mut words: Query<&mut Ink>,
+    mut notes: Query<&mut Text, With<Note>>,
 ) {
     if !tab.is_changed() {
         return;
     }
-    for (t, mut tone) in &mut tabs {
-        *tone = if t.0 == *tab {
-            Tone {
-                color: IVORY,
-                rest: 0.14,
+    for (to, body) in &tabs {
+        let fill = if to.0 == *tab { TOMATO } else { Hue::Deep };
+        for body in body {
+            for word in children.iter_descendants(*body) {
+                if let Ok(mut skin) = skins.get_mut(word) {
+                    skin.set_if_neq(Skin(fill, 1.));
+                }
+                if let Ok(mut ink) = words.get_mut(word) {
+                    ink.set_if_neq(Ink(fill.ink(), 1.));
+                }
             }
-        } else {
-            QUIET
-        };
+        }
+    }
+    for mut note in &mut notes {
+        note.0.clear();
     }
     let mut list = commands.entity(*list);
     list.despawn_children();
     list.with_children(|p| {
-        for row in tab.rows() {
-            spawn_row(p, &paint, row);
+        for (i, row) in tab.rows().iter().enumerate() {
+            spawn_row(p, &paint, &sizes, row, i + 1);
         }
     });
 }
 
-fn spawn_row(parent: &mut ChildSpawnerCommands, paint: &Paint, row: &'static Row) {
+/// The monitor's own size, then a few smaller ones.
+fn offered(sizes: &Sizes) -> Vec<UVec2> {
+    let whole = sizes.0.first().copied();
+    let smaller = sizes.0.iter().copied().filter(|s| Some(*s) != whole);
+    whole.into_iter().chain(smaller.take(SIZES)).collect()
+}
+
+fn spawn_row(
+    parent: &mut ChildSpawnerCommands,
+    paint: &Paint,
+    sizes: &Sizes,
+    row: &'static Row,
+    line: usize,
+) {
     parent
-        .spawn(Node {
-            height: px(47),
-            align_items: AlignItems::Center,
-            column_gap: px(12),
-            border: UiRect::bottom(px(1)),
-            ..default()
-        })
-        .insert((BorderColor::all(IVORY.with_alpha(0.08)), Ink))
-        .with_children(|p| {
-            p.spawn(Node {
-                flex_direction: FlexDirection::Row,
-                align_items: AlignItems::Baseline,
-                column_gap: px(12),
-                flex_grow: 1.,
+        .spawn((
+            Line(row),
+            Hovered::default(),
+            Node {
+                height: px(LINE),
+                align_items: AlignItems::Center,
+                justify_content: JustifyContent::SpaceBetween,
                 ..default()
-            })
+            },
+        ))
+        .with_children(|p| {
+            p.spawn(paint.bold(row.label, 24., Hue::Word));
+            let names: Vec<String> = match &row.kind {
+                Kind::Percent { from, step, .. } => {
+                    slider(p, paint, row, (*from, *step), line);
+                    return;
+                }
+                Kind::Choice { names, .. } => names.iter().map(|n| (*n).to_owned()).collect(),
+                Kind::Size => offered(sizes)
+                    .iter()
+                    .map(|s| format!("{}×{}", s.x, s.y))
+                    .collect(),
+            };
+            p.spawn((
+                Node {
+                    padding: UiRect::all(px(5)),
+                    column_gap: px(3),
+                    border_radius: BorderRadius::all(px(18)),
+                    ..default()
+                },
+                Skin(Hue::Deep, 1.),
+                BackgroundColor(Color::NONE),
+                Pickable::IGNORE,
+            ))
             .with_children(|p| {
-                p.spawn(paint.text(row.label, 19., 570, 1.));
-                if !row.note.is_empty() {
-                    p.spawn(paint.text(row.note, 17., 470, 0.74));
+                for (i, name) in names.into_iter().enumerate() {
+                    let node = Node {
+                        height: px(40),
+                        padding: UiRect::horizontal(px(15)),
+                        align_items: AlignItems::Center,
+                        ..default()
+                    };
+                    let whole = format!("{}: {name}", row.label);
+                    button(p, node, printed(13.), whole, 0., |p| {
+                        p.spawn(paint.bold(&name, 20., Hue::Word));
+                    })
+                    .insert((Pick(row, i), Chosen(None), Spot(line, i)));
                 }
             });
-            match row.kind {
-                Kind::Choice { .. } | Kind::Size => {
-                    let arrow = |p: &mut ChildSpawnerCommands, icon: Icon, by: i32| {
-                        p.spawn((
-                            Node {
-                                width: px(34),
-                                height: px(34),
-                                align_items: AlignItems::Center,
-                                justify_content: JustifyContent::Center,
-                                ..default()
-                            },
-                            button(SOFT, 10.),
-                            Step(row, by),
-                            Name::new(format!("{} {}", row.label, if by < 0 { "<" } else { ">" })),
-                        ))
-                        .with_children(|p| {
-                            p.spawn(paint.icon(icon, 18.));
-                        });
-                    };
-                    arrow(p, Icon::Left, -1);
-                    p.spawn(Node {
-                        width: px(150),
-                        justify_content: JustifyContent::Center,
-                        ..default()
-                    })
-                    .with_children(|p| {
-                        p.spawn((paint.text("", 19., 650, 1.), Value(row)));
-                    });
-                    arrow(p, Icon::Right, 1);
-                }
-                Kind::Percent { from, step, .. } => {
-                    p.spawn((
-                        Slider {
-                            track_click: TrackClick::Snap,
-                            ..default()
-                        },
-                        SliderRange::new(from as f32, 100.),
-                        SliderStep(step as f32),
-                        SliderValue(from as f32),
-                        Volume(row),
-                        Hovered::default(),
-                        bevy::input_focus::tab_navigation::TabIndex(0),
-                        Name::new(row.label),
-                        Node {
-                            width: px(TRACK),
-                            height: px(30),
-                            align_items: AlignItems::Center,
-                            ..default()
-                        },
-                    ))
-                    .with_children(|p| {
-                        let line = |width: Val, alpha: f32| {
-                            (
-                                Node {
-                                    position_type: PositionType::Absolute,
-                                    width,
-                                    height: px(5),
-                                    border_radius: BorderRadius::all(px(3)),
-                                    ..default()
-                                },
-                                Pickable::IGNORE,
-                                alpha,
-                            )
-                        };
-                        let (node, ignore, alpha) = line(percent(100), 0.16);
-                        p.spawn((node, ignore, BackgroundColor(IVORY.with_alpha(alpha)), Ink));
-                        let (node, ignore, _) = line(px(0), 1.);
-                        p.spawn((node, ignore, BackgroundColor(WARM.color), Fill(row)));
-                        p.spawn((
-                            SliderThumb,
-                            Fill(row),
-                            Node {
-                                position_type: PositionType::Absolute,
-                                width: px(THUMB),
-                                height: px(THUMB),
-                                border_radius: BorderRadius::all(px(THUMB / 2.)),
-                                ..default()
-                            },
-                            BackgroundColor(IVORY),
-                            Ink,
-                        ));
-                    });
-                    p.spawn(Node {
-                        width: px(64),
-                        justify_content: JustifyContent::End,
-                        ..default()
-                    })
-                    .with_children(|p| {
-                        p.spawn((paint.text("", 19., 650, 1.), Value(row)));
-                    });
-                }
-            }
         });
+}
+
+fn slider(
+    p: &mut ChildSpawnerCommands,
+    paint: &Paint,
+    row: &'static Row,
+    (from, step): (u32, u32),
+    line: usize,
+) {
+    p.spawn(Node {
+        align_items: AlignItems::Center,
+        column_gap: px(16),
+        ..default()
+    })
+    .with_children(|p| {
+        p.spawn((
+            Slider {
+                track_click: TrackClick::Snap,
+                ..default()
+            },
+            SliderRange::new(from as f32, 100.),
+            SliderStep(step as f32),
+            SliderValue(from as f32),
+            Volume(row),
+            Spot(line, 0),
+            Hovered::default(),
+            TabIndex(0),
+            Name::new(row.label),
+            Node {
+                width: px(TRACK),
+                height: px(44),
+                align_items: AlignItems::Center,
+                ..default()
+            },
+        ))
+        .with_children(|p| {
+            let track = |width: Val| Node {
+                position_type: PositionType::Absolute,
+                width,
+                height: px(16),
+                border_radius: BorderRadius::all(px(8)),
+                ..default()
+            };
+            p.spawn((
+                track(percent(100)),
+                Skin(Hue::Deep, 1.),
+                BackgroundColor(Color::NONE),
+                Pickable::IGNORE,
+            ));
+            p.spawn((
+                track(px(0)),
+                BackgroundColor(TOMATO.now(1.)),
+                Fill(row),
+                Pickable::IGNORE,
+            ));
+            p.spawn((
+                SliderThumb,
+                Fill(row),
+                Node {
+                    position_type: PositionType::Absolute,
+                    width: px(THUMB),
+                    height: px(THUMB),
+                    border: UiRect::all(px(5)),
+                    border_radius: BorderRadius::MAX,
+                    ..default()
+                },
+                BoxShadow::new(shade(0.30), px(0), px(3), px(0), px(4)),
+            ))
+            .with_children(|p| sheets(p, TOMATO, THUMB / 2., 5.));
+        });
+        p.spawn((
+            Node {
+                width: px(76),
+                justify_content: JustifyContent::End,
+                ..default()
+            },
+            Pickable::IGNORE,
+        ))
+        .with_children(|p| {
+            p.spawn((paint.bold("", 22., Hue::Word), Value(row)));
+        });
+    });
+}
+
+/// The number of the chosen value in its row.
+fn chosen(row: &Row, prefs: &Prefs, sizes: &Sizes) -> usize {
+    match &row.kind {
+        Kind::Choice { get, .. } => get(&prefs.0),
+        Kind::Size => {
+            let offered = offered(sizes);
+            let now = prefs.video.size.map(UVec2::from);
+            now.map_or(0, |s| {
+                offered.iter().position(|o| *o == s).unwrap_or(usize::MAX)
+            })
+        }
+        Kind::Percent { .. } => 0,
+    }
 }
 
 /// Shows the current values in all rows.
 pub fn refresh(
     prefs: Res<Prefs>,
+    sizes: Res<Sizes>,
     mut commands: Commands,
+    mut picks: Query<(&Pick, &mut Chosen)>,
     mut values: Query<(&mut Text, &Value)>,
     sliders: Query<(Entity, &Volume, &SliderValue)>,
     mut fills: Query<(&mut Node, &Fill, Has<SliderThumb>)>,
 ) {
+    for (pick, mut mark) in &mut picks {
+        let on = chosen(pick.0, &prefs, &sizes) == pick.1;
+        mark.set_if_neq(Chosen(on.then_some(Hue::Chosen)));
+    }
     let percent_of = |row: &Row| match &row.kind {
         Kind::Percent { get, .. } => get(&prefs.0),
         Kind::Choice { .. } | Kind::Size => 0,
     };
     for (mut text, value) in &mut values {
-        let now = match &value.0.kind {
-            Kind::Choice { names, get, .. } => names
-                .get(get(&prefs.0))
-                .map_or("Своё".into(), |n| (*n).to_owned()),
-            Kind::Size => prefs.video.size.map_or("Как у экрана".into(), |[w, h]| {
-                format!("{w} × {h}")
-            }),
-            Kind::Percent { .. } => format!("{} %", percent_of(value.0)),
-        };
+        let now = format!("{} %", percent_of(value.0));
         if text.0 != now {
             text.0 = now;
         }
@@ -570,40 +708,98 @@ pub fn refresh(
     }
 }
 
+/// Tells about the row under the pointer, and how fast the game is right now.
+pub fn tell(
+    time: Res<Time<Real>>,
+    card: Card,
+    lines: Query<(&Line, &Hovered)>,
+    mut notes: Query<&mut Text, (With<Note>, Without<Speed>)>,
+    mut speeds: Query<(&mut Text, &Speed)>,
+    mut meter: Local<(f32, u32)>,
+) {
+    if let Some((line, _)) = lines.iter().find(|(_, h)| h.0) {
+        for mut text in &mut notes {
+            if text.0 != line.0.note {
+                line.0.note.clone_into(&mut text.0);
+            }
+        }
+    }
+    // twice a second is enough to read it
+    meter.0 += time.delta_secs();
+    meter.1 += 1;
+    if meter.0 < 0.5 {
+        return;
+    }
+    let frames = meter.1 as f32 / meter.0;
+    *meter = (0., 0);
+    let gpu = card.time();
+    for (mut text, what) in &mut speeds {
+        text.0 = match what {
+            Speed::Frames => format!("{frames:.0} кадров/с"),
+            // not every card can tell
+            Speed::Card if gpu <= 0. => String::new(),
+            Speed::Card => format!("видеокарта {} мс", format!("{gpu:.1}").replace('.', ",")),
+        };
+    }
+}
+
+/// The arrow keys go over the lines and along them.
+pub fn steer(
+    keys: Res<ButtonInput<KeyCode>>,
+    spots: Query<(Entity, &Spot, Has<Volume>)>,
+    mut focus: ResMut<InputFocus>,
+    mut visible: ResMut<InputFocusVisible>,
+) {
+    let step = [
+        (KeyCode::ArrowUp, (-1, 0)),
+        (KeyCode::ArrowDown, (1, 0)),
+        (KeyCode::ArrowLeft, (0, -1)),
+        (KeyCode::ArrowRight, (0, 1)),
+    ]
+    .iter()
+    .find_map(|(key, step)| keys.just_pressed(*key).then_some(*step));
+    let Some((down, right)) = step else {
+        return;
+    };
+    let (here, slider) = focus
+        .get()
+        .and_then(|e| spots.get(e).ok())
+        .map_or((Spot(0, 0), false), |(_, s, slider)| (*s, slider));
+    // a slider moves by the arrow keys itself
+    if slider && right != 0 {
+        return;
+    }
+    let Some(line) = here.0.checked_add_signed(down) else {
+        return;
+    };
+    let in_line = spots.iter().filter(|(_, s, _)| s.0 == line);
+    let goal = here.1 as isize + right;
+    let next = in_line.min_by_key(|(_, s, _)| (s.1 as isize - goal).abs());
+    if let Some((e, ..)) = next {
+        focus.set(e, FocusCause::Navigated);
+    }
+    visible.0 = true;
+}
+
 pub fn activate(
     press: On<Activate>,
-    steps: Query<&Step>,
+    picks: Query<&Pick>,
     tabs: Query<&Opens>,
     mut tab: ResMut<Tab>,
     sizes: Res<Sizes>,
     mut prefs: ResMut<Prefs>,
     mut sounds: MessageWriter<Sound>,
 ) {
-    if let Ok(Step(row, by)) = steps.get(press.entity)
-        && matches!(row.kind, Kind::Size)
-    {
-        // the monitor's own size stands first, then all others from big to small
-        let count = sizes.0.len() as i32 + 1;
-        let now = prefs.video.size.and_then(|s| {
-            let same = |x: &UVec2| x.to_array() == s;
-            sizes.0.iter().position(same)
-        });
-        let next = (now.map_or(0, |i| i as i32 + 1) + by).rem_euclid(count);
-        prefs.video.size = (next > 0).then(|| sizes.0[next as usize - 1].to_array());
-        sounds.write(Sound::Click);
-    }
-    if let Ok(Step(row, by)) = steps.get(press.entity)
-        && let Kind::Choice { names, get, set } = &row.kind
-    {
-        let count = names.len() as i32;
-        let now = get(&prefs.0) as i32;
-        // from "own mix" any arrow leads to the nearest ready set
-        let next = if now >= count {
-            count - 1
-        } else {
-            (now + by).rem_euclid(count)
-        };
-        set(&mut prefs.0, next as usize);
+    if let Ok(Pick(row, i)) = picks.get(press.entity) {
+        match &row.kind {
+            Kind::Choice { set, .. } => set(&mut prefs.0, *i),
+            Kind::Size => {
+                let size = offered(&sizes).get(*i).map(UVec2::to_array);
+                // the monitor's own size is not written down: another monitor has another one
+                prefs.video.size = size.filter(|_| *i > 0);
+            }
+            Kind::Percent { .. } => {}
+        }
         sounds.write(Sound::Click);
     }
     if let Ok(to) = tabs.get(press.entity) {

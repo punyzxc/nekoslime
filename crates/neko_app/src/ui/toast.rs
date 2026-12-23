@@ -1,5 +1,5 @@
 //! Short messages above the bar. They leave by themselves.
-use super::Paint;
+use super::paper::{Hue, Paint, Slap, page};
 use bevy::prelude::*;
 
 #[derive(Message, Clone)]
@@ -39,7 +39,7 @@ pub fn show(
             Pill(long),
             Node {
                 position_type: PositionType::Absolute,
-                bottom: px(100),
+                bottom: px(112),
                 width: percent(100),
                 justify_content: JustifyContent::Center,
                 ..default()
@@ -50,16 +50,18 @@ pub fn show(
         .with_children(|p| {
             p.spawn((
                 Node {
-                    height: px(46),
-                    padding: UiRect::horizontal(px(20)),
+                    height: px(56),
+                    padding: UiRect::horizontal(px(26)),
                     align_items: AlignItems::Center,
+                    border_radius: BorderRadius::all(px(20)),
                     ..default()
                 },
-                paint.bar(),
+                page(),
+                Slap::new(0., 0., false),
                 Pickable::IGNORE,
             ))
             .with_children(|p| {
-                p.spawn(paint.text(&toast.0, 19., 580, 1.));
+                p.spawn(paint.bold(&toast.0, 22., Hue::Word));
             });
         });
 }

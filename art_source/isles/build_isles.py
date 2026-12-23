@@ -351,7 +351,7 @@ placed(lathe("beacon_hat", [(0.0, 1.645), (0.25, 1.648), (0.17, 1.76), (0.05, 1.
 bush(beacon, 0, -0.62, 0.20, 0.20, "mist_tree")
 bush(beacon, 1, 0.58, 0.34, 0.16, "mist_tree")
 
-garden = Island("garden", (-1.9, 1.95, -9.0), 1.15, 1.10, 16, ("mist_rock", "mist_moss"), 3200)
+garden = Island("garden", (-4.75, 1.95, -9.0), 1.15, 1.10, 16, ("mist_rock", "mist_moss"), 3200)
 ring = [Vector(g(*garden.on(0.05, 0.1, 0))) + g(0.62 * math.cos(a), 0.62 * math.sin(a) - 0.05, 0) for a in (math.pi * k / 24 for k in range(25))]
 v, uv, f = tube(ring, lambda u: 0.085, 10)
 add("garden_arch", v, f, "mist_pale", uv, True)
@@ -391,11 +391,12 @@ for i, (x, y, z, wide, tall, mat) in enumerate(
         (5.9, -1.20, -2.8, 2.0, 1.00, "cloud"),
         (-5.2, -1.10, -3.4, 2.3, 1.15, "cloud"),
         (4.3, 0.05, -4.6, 1.5, 0.55, "cloud_far"),
-        (2.6, -0.35, -9.4, 2.1, 0.75, "cloud_far"),
-        (-2.2, 0.70, -10.2, 2.4, 0.85, "cloud_far"),
-        (0.4, 0.20, -11.5, 3.4, 1.30, "cloud_far"),
+        # the middle of the sky stays open: the moon and the sun go there
+        (2.9, -0.60, -9.4, 2.0, 0.70, "cloud_far"),
+        (-2.9, -1.95, -10.2, 2.6, 0.80, "cloud_far"),
+        (0.6, -1.60, -11.5, 3.0, 0.95, "cloud_far"),
         (7.4, 1.6, -11.0, 2.8, 1.25, "cloud_far"),
-        (-7.6, 0.8, -10.5, 3.0, 1.35, "cloud_far"),
+        (-7.7, 0.35, -10.5, 2.2, 1.05, "cloud_far"),
     ]
 ):
     cloud(f"cloud{i}_puff", (x, y, z), wide, tall, 40 + i, mat, 3000 if mat == "cloud" else 1700)

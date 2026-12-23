@@ -15,6 +15,15 @@ const POCKET: f32 = 1.1;
 const KEY_RGB: vec3<f32> = vec3(2.9, 2.35, 1.95);
 const WIN_RGB: vec3<f32> = vec3(0.50, 0.50, 0.86);
 const AMB_RGB: vec3<f32> = vec3(0.17, 0.14, 0.23);
+// On the table the lamp always stands in the same place. In the room it is the lamp on the right by night and the window by day.
+@if(LOAF)
+fn key_dir(id: u32) -> vec3<f32> { return pieces[id].segs[0].xyz; }
+@if(LOAF)
+fn key_rgb(id: u32) -> vec3<f32> { return pieces[id].segs[1].rgb; }
+@if(!LOAF)
+fn key_dir(id: u32) -> vec3<f32> { return KEY_DIR; }
+@if(!LOAF)
+fn key_rgb(id: u32) -> vec3<f32> { return KEY_RGB; }
 // light that stays inside: a calm core, brighter edges and a bright foot
 const CORE: f32 = 0.06;
 const EDGE: f32 = 0.95;
@@ -24,13 +33,13 @@ fn gather(id: u32, P: vec3<f32>, N: vec3<f32>, V: vec3<f32>) -> vec4<f32> {
     let T = refract(-V, N, 1.0 / 1.36); let sigma = sigma_of(id); let ext = sigma + EXT;
     var t = 0.03;
     for (var i = 0; i < 12; i++) { let d = -slime_sd(id, P + T * t); if d < 0.004 { break; } t += max(d * 0.95, 0.025); }
-    let phase = 0.55 + 0.9 * pow(clamp(dot(T, KEY_DIR) * 0.5 + 0.5, 0.0, 1.0), 3.0);
+    let phase = 0.55 + 0.9 * pow(clamp(dot(T, key_dir(id)) * 0.5 + 0.5, 0.0, 1.0), 3.0);
     var glow = vec3(0.0);
     for (var i = 0.0; i < 5.0; i += 1.0) {
         let s = t * (i + 0.5) / 5.0; let x = P + T * s;
-        let lk = exp(-ext * escape(id, x, KEY_DIR)); let lw = exp(-ext * escape(id, x, WIN_DIR));
+        let lk = exp(-ext * escape(id, x, key_dir(id))); let lw = exp(-ext * escape(id, x, WIN_DIR));
         let la = exp(-sigma * max(-body_sd(id, x), 0.0) * 1.6);
-        glow += (KEY_RGB * lk * phase + WIN_RGB * lw + AMB_RGB * la) * exp(-ext * s * 0.8) / 5.0;
+        glow += (key_rgb(id) * lk * phase + WIN_RGB * lw + AMB_RGB * la) * exp(-ext * s * 0.8) / 5.0;
     }
     return vec4(glow, t);
 }
@@ -115,6 +124,15 @@ fn arc(p: vec2<f32>, r: f32, half_w: f32) -> f32 { // opening down: "n"
     let y = sqrt(max(r * r - x * x, 0.0)) - sqrt(max(r * r - half_w * half_w, 0.0));
     return length(vec2(p.x - x, p.y - y));
 }
+// How far the picture behind the jelly is smeared. A portrait cat is thick: what stands behind it is a soft glow and never a stripe across the face.
+@if(LOAF)
+const HAZE: f32 = 0.0110;
+@if(LOAF)
+const LOOKS: i32 = 24; // so wide a smear needs more looks, or it turns into a pattern of dots
+@if(!LOAF)
+const HAZE: f32 = 0.0034;
+@if(!LOAF)
+const LOOKS: i32 = 10;
 struct Face { ink: f32, white: f32, blush: f32, pink: f32 }
 // Where a point of the skin lies on the face: x to the cat's left, y up. Puzzle cats look up from the box, portrait cats look at the player.
 @if(LOAF)
@@ -239,17 +257,17 @@ fn fragment(in: VertexOutput, @builtin(front_facing) front: bool) -> FragmentOut
     let uv = (clip.xy / clip.w) * vec2(0.5, -0.5) + 0.5;
     let spin = 6.2832 * fract(52.9829 * fract(dot(in.position.xy, vec2(0.06711, 0.00584))));
     var bg = vec3(0.0);
-    for (var i = 0; i < 10; i++) {
-        let a = f32(i) * 2.399 + spin; let r = sqrt((f32(i) + 0.5) / 10.0) * 0.0034 * (0.15 + t);
+    for (var i = 0; i < LOOKS; i++) {
+        let a = f32(i) * 2.399 + spin; let r = sqrt((f32(i) + 0.5) / f32(LOOKS)) * HAZE * (0.15 + t);
         bg += min(textureSampleLevel(vb::view_transmission_texture, vb::view_transmission_sampler, uv + vec2(cos(a), sin(a) * 1.7) * r, 0.0).rgb, vec3(1.6)); // no fireflies
     }
-    body += bg / 10.0 * exp(-sigma * (t * 0.95 + 0.06)) * SEE;
+    body += bg / f32(LOOKS) * exp(-sigma * (t * 0.95 + 0.06)) * SEE;
 
     // 4. inner far wall catches the key light: the bright pocket opposite to the lamp
     let NX = normalize(field_grad(id, ex).xyz);
-    let away = clamp(dot(NX, -KEY_DIR), 0.0, 1.0);
+    let away = clamp(dot(NX, -key_dir(id)), 0.0, 1.0);
     let pocket = pow(away, 3.0) * 0.55 + pow(away, 14.0) * 1.5; // wide glow plus a caustic crescent
-    body += KEY_RGB * pocket * exp(-(sigma * 0.7 + 0.5) * t) * albedo * POCKET;
+    body += key_rgb(id) * pocket * exp(-(sigma * 0.7 + 0.5) * t) * albedo * POCKET;
 
     let rim = pow(1.0 - NoV, 2.6); let foot = smoothstep(0.34, 0.02, q.y);
     body = max(mix(vec3(dot(body, vec3(0.2126, 0.7152, 0.0722))), body, 1.10), vec3(0.0)); // juicy, not milky
@@ -262,8 +280,8 @@ fn fragment(in: VertexOutput, @builtin(front_facing) front: bool) -> FragmentOut
         let oc = P - bb.xyz; let bq = dot(oc, T); let disc = bq * bq - dot(oc, oc) + bb.w * bb.w;
         if disc > 0.0 && bq < 0.0 && -bq < t {
             let bn = (oc + T * (-bq - sqrt(disc))) / bb.w; let edge = 1.0 - abs(dot(bn, T));
-            let ring = smoothstep(0.30, 0.92, edge); let cres = max(dot(bn, -KEY_DIR), 0.0);
-            let hl = pow(max(dot(bn, normalize(KEY_DIR - T)), 0.0), 36.0);
+            let ring = smoothstep(0.30, 0.92, edge); let cres = max(dot(bn, -key_dir(id)), 0.0);
+            let hl = pow(max(dot(bn, normalize(key_dir(id) - T)), 0.0), 36.0);
             let fade = exp(-sigma * -bq * 0.6) * smoothstep(0.0, 0.18, disc / (bb.w * bb.w));
             body += fade * (body * (0.20 - 0.42 * ring * (1.0 - cres)) + lum * (ring * (0.55 + 1.45 * cres) + hl * 1.8));
         }
@@ -296,7 +314,7 @@ fn fragment(in: VertexOutput, @builtin(front_facing) front: bool) -> FragmentOut
     body = mix(body, vec3(1.15, 1.08, 1.0), f.white * facing * 0.90);
 
     let R = reflect(-V, N);
-    let lx = normalize(cross(KEY_DIR, vec3(0.0, 1.0, 0.0))); let ly = cross(lx, KEY_DIR); let lz = dot(R, KEY_DIR);
+    let lx = normalize(cross(key_dir(id), vec3(0.0, 1.0, 0.0))); let ly = cross(lx, key_dir(id)); let lz = dot(R, key_dir(id));
     let lp = vec2(dot(R, lx), dot(R, ly)) / max(lz, 0.05);
     let sh = lp / vec2(0.21, 0.40); let sh2 = sh * sh;
     let shade = smoothstep(1.12, 0.78, sqrt(length(sh2))) * step(0.05, lz);
@@ -308,8 +326,8 @@ fn fragment(in: VertexOutput, @builtin(front_facing) front: bool) -> FragmentOut
     col *= 1.0 - 0.80 * max(f.ink, f.pink) * facing;
     let fres = 0.03 + 0.97 * pow(1.0 - NoV, 5.0);
     col = col + body * (1.0 - fres * 0.8);
-    let wrap = clamp(dot(N, KEY_DIR) * 0.6 + 0.4, 0.0, 1.0);
-    col += mix(albedo, vec3(1.0, 0.86, 0.70), 0.25) * pow(1.0 - NoV, 2.2) * (WIN_RGB * 0.20 + KEY_RGB * (0.05 + 0.22 * wrap * wrap));
+    let wrap = clamp(dot(N, key_dir(id)) * 0.6 + 0.4, 0.0, 1.0);
+    col += mix(albedo, vec3(1.0, 0.86, 0.70), 0.25) * pow(1.0 - NoV, 2.2) * (WIN_RGB * 0.20 + key_rgb(id) * (0.05 + 0.22 * wrap * wrap));
     col = clamp(col, vec3(0.0), vec3(24.0));
     var out: FragmentOutput;
     out.color = main_pass_post_lighting_processing(pbr, vec4(col, 1.0));

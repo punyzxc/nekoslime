@@ -1,6 +1,8 @@
 //! The table: the box, the things around it, the lamp and the lights. And the one camera of the whole game.
 use crate::{
+    Screen,
     cats::{CLOTH, Cats, LightCamera},
+    collection::Painter,
     look::{self, srgb},
     materials::*,
     props,
@@ -36,6 +38,9 @@ pub struct Foliage {
     phase: f32,
     at: Vec3,
 }
+/// Rays of the sun and the moon over the islands; the player may switch them off.
+#[derive(Component)]
+pub struct Rays;
 /// Leaves close to the lens; the player may switch them off.
 #[derive(Component)]
 pub struct Leaf;
@@ -204,6 +209,7 @@ pub fn build(
     let air = |kind: f32| Air {
         look: Vec4::new(kind, 1., 16. / 9., 0.),
         noise: noise.clone(),
+        sky: sky.buffer.clone(),
     };
     commands.spawn((
         Mesh3d(quad.clone()),
@@ -252,7 +258,7 @@ pub fn cameras(commands: &mut Commands, images: &mut Assets<Image>) -> Picture {
         Projection::Perspective(PerspectiveProjection::default()),
         Tonemapping::AcesFitted,
         GeneratedEnvironmentMapLight {
-            environment_map: images.add(props::studio()),
+            environment_map: images.add(props::studio(props::Studio::Table)),
             intensity: look::num("env", look::REFLECTIONS),
             ..default()
         },
@@ -596,23 +602,62 @@ fn lights(commands: &mut Commands, root: Entity) {
     }
 }
 
-/// What the cats reflect never changes, so the are filtered once at the start and only read after that.
-pub fn freeze_reflections(
+/// Ready reflections: of the table, where the lamp stands on the left, and of the room, where it stands on the right.
+#[derive(Resource)]
+pub struct Mirrors {
+    pub table: EnvironmentMapLight,
+    pub room: EnvironmentMapLight,
+}
+
+/// Frames in which the reflections are filtered after the card has got all its shaders.
+const FILTERING: u32 = 12;
+
+/// What the cats reflect never changes, so both sets are filtered once at the start and only read after that.
+/// Whoever takes them too early gets black pictures and a dark game, so the card has to be ready first.
+pub fn keep_reflections(
     mut commands: Commands,
+    screen: Res<State<Screen>>,
     mut frames: Local<u32>,
-    ready: Query<
-        Entity,
-        (
-            With<GeneratedEnvironmentMapLight>,
-            With<EnvironmentMapLight>,
-        ),
+    mirrors: Option<Res<Mirrors>>,
+    main: Single<
+        (Entity, &EnvironmentMapLight),
+        (With<MainCamera>, With<GeneratedEnvironmentMapLight>),
+    >,
+    painter: Single<
+        (Entity, &EnvironmentMapLight),
+        (With<Painter>, With<GeneratedEnvironmentMapLight>),
     >,
 ) {
-    for e in &ready {
-        *frames += 1;
-        if *frames > 60 {
-            commands.entity(e).remove::<GeneratedEnvironmentMapLight>();
-        }
+    if *screen.get() == Screen::Loading || mirrors.is_some() {
+        return;
+    }
+    *frames += 1;
+    if *frames < FILTERING {
+        return;
+    }
+    commands.insert_resource(Mirrors {
+        table: main.1.clone(),
+        room: painter.1.clone(),
+    });
+    for e in [main.0, painter.0] {
+        commands.entity(e).remove::<GeneratedEnvironmentMapLight>();
+    }
+}
+
+/// Every place has reflections of its own light.
+pub fn hang_mirrors(
+    screen: Res<State<Screen>>,
+    mirrors: Res<Mirrors>,
+    mut light: Single<&mut EnvironmentMapLight, With<MainCamera>>,
+) {
+    let here = if *screen.get() == Screen::Play {
+        &mirrors.table
+    } else {
+        &mirrors.room
+    };
+    if light.specular_map != here.specular_map {
+        light.specular_map = here.specular_map.clone();
+        light.diffuse_map = here.diffuse_map.clone();
     }
 }
 
@@ -642,7 +687,7 @@ pub fn breathe(
     for (mut place, leaf) in &mut leaves {
         place.translation = leaf.at
             + if leaf.at.z > 1.5 {
-                Vec3::new(-0.95 * leaf.at.x.signum(), -0.75, 0.55) * low
+                Vec3::new(-0.35 * leaf.at.x.signum(), -0.95, 0.75) * low
             } else {
                 Vec3::ZERO
             };

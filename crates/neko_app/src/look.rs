@@ -32,18 +32,30 @@ pub const WINDOW_DAY: f32 = 700.;
 pub const WINDOW_COLOR_DAY: &str = "CFE0FF";
 pub const SKY_DAY: f32 = 1500.;
 pub const SKY_COLOR_DAY: &str = "F0E8FF";
-pub const REFLECTIONS: f32 = 420.;
-pub const REFLECTIONS_DAY: f32 = 1100.;
+/// Soft light from all sides. Too much of it makes everything flat, the lamp and the window have to win.
+pub const REFLECTIONS: f32 = 330.;
+pub const REFLECTIONS_DAY: f32 = 440.;
+/// The same for the stickers.
+pub const REFLECTIONS_STICKER: f32 = 630.;
 pub const SHADE_GLOW: f32 = 0.55;
 pub const FAIRY_GLOW: f32 = 7.;
 
-// materials: quiet wood and linen, the cats carry the colour
-pub const TILES: &str = "B79A9C";
-pub const RIM: &str = "FFE6CE";
-pub const CLOTH_BASE: &str = "6E5F80";
-pub const CLOTH_LINES: &str = "B39FBC";
-pub const ROOM: &str = "2A2444";
-pub const ROOM_DAY: &str = "C9B8D0";
+// the cats of the room: from the lamp by night, from the window by day
+pub const ROOM_LAMP: (Vec3, Vec3) = (Vec3::new(0.88, 0.32, -0.12), Vec3::new(2.9, 1.95, 1.25));
+pub const ROOM_WINDOW: (Vec3, Vec3) = (Vec3::new(0.74, 0.60, 0.16), Vec3::new(2.5, 2.4, 2.2));
+/// A sticker is lit from the upper left, like everything that lies on paper.
+pub const STICKER: (Vec3, Vec3) = (
+    Vec3::new(-0.515, 0.707, -0.4845),
+    Vec3::new(2.9, 2.35, 1.95),
+);
+
+// materials: honey wood on a picnic cloth
+pub const TILES: &str = "D9A673";
+pub const RIM: &str = "EBC088";
+pub const CLOTH_BASE: &str = "E6D6B4";
+pub const CLOTH_LINES: &str = "6FA3AE";
+pub const ROOM: &str = "16284A";
+pub const ROOM_DAY: &str = "9CCBD2";
 
 // camera
 pub const BLOOM: f32 = 0.14;
@@ -53,10 +65,6 @@ pub const APERTURE: f32 = 0.10;
 pub const DARK: Color = Color::srgb(0.094, 0.082, 0.145);
 /// What is seen where nothing is drawn, by day.
 pub const BRIGHT: Color = Color::srgb(0.80, 0.74, 0.82);
-pub const IVORY: Color = Color::srgb(1., 0.95, 0.88);
-pub const IVORY_HEX: &str = "FFF2E0";
-/// Words by day.
-pub const PLUM: &str = "3B2A55";
 
 pub fn srgb(hex: &str) -> Vec4 {
     LinearRgba::from(Srgba::hex(hex).unwrap_or(Srgba::WHITE)).to_vec4()

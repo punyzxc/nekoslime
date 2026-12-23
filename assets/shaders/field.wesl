@@ -3,7 +3,7 @@ struct Piece {
     nodes: array<vec4<f32>, 9>, // world xyz, w = vertical squash (1 = rest)
     aux: array<vec4<f32>, 9>,   // xy = lean of the top, z = girth, w = liveliness of the surface
     rest: array<vec4<f32>, 9>,  // w = how much a squashed foot may spread before it meets a neighbour
-    segs: array<vec4<f32>, 8>,  // i, j, corner smoothing
+    segs: array<vec4<f32>, 8>,  // i, j, corner smoothing; portrait cats have no links and keep here the direction and the colour of their light
     tans: array<vec4<f32>, 16>, // curve tangents at both ends of every link
     color: vec4<f32>,           // linear rgb, density
     face: vec4<f32>,            // angle left to turn, mood, time, top view 0..1
@@ -62,7 +62,7 @@ fn join(f: vec3<f32>, a: vec3<f32>, k: f32, j: vec2<f32>) -> vec3<f32> { // fill
     return vec3(smin(f.x, a.x, k * u), select(f.yz, a.yz, a.x < f.x));
 }
 // A portrait cat (`LOAF`) is one big bun: the same jelly and the same motion, only the outline differs. The same formula is in `loaf.rs`.
-const LOW: f32 = 0.38; // the widest place, as a part of the height
+const LOW: f32 = 0.45; // the widest place, as a part of the height
 fn bun(q: vec3<f32>, r: vec3<f32>) -> f32 {
     let a2 = q.x * q.x / (r.x * r.x) + q.z * q.z / (r.y * r.y);
     let g2 = q.x * q.x / (r.x * r.x * r.x * r.x) + q.z * q.z / (r.y * r.y * r.y * r.y);
