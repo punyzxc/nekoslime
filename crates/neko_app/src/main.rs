@@ -3,6 +3,7 @@
 #![allow(clippy::too_many_arguments, clippy::type_complexity)]
 //! NekoSlime: a cosy puzzle about jelly cats and a wooden box.
 mod atlas;
+mod cards;
 mod cats;
 mod collection;
 mod engine;
@@ -118,6 +119,7 @@ fn main() -> ExitCode {
     let first_time = store.is_new::<Settings>() && !options.benchmark;
     let mut settings = store.load::<Settings>();
     update::catch_up(!settings.value.stay_as_is, &options);
+    let given_up = cards::give_up(&mut settings.value, &store);
     let profile = store.load::<Profile>();
     if options.benchmark {
         store.close();
@@ -135,6 +137,8 @@ fn main() -> ExitCode {
         }
         Notice::Unreadable => "Сохранение сейчас не открыть, ходы не запоминаются",
     });
+    let greeting = greeting.or(given_up
+        .then_some("С выбранной видеокартой игра не открылась, поэтому всё рисуется как раньше"));
     let parallel = settings.value.video.parallel;
 
     let mut app = App::new();
@@ -152,7 +156,8 @@ fn main() -> ExitCode {
         .set(WindowPlugin {
             primary_window: Some(window(&options)),
             ..default()
-        });
+        })
+        .set(cards::renderer(&settings.value.video));
     if !parallel {
         plugins = plugins.disable::<PipelinedRenderingPlugin>();
     }
@@ -165,6 +170,7 @@ fn main() -> ExitCode {
         ui::plugin,
         engine::plugin,
         layers::plugin,
+        cards::plugin,
     ));
     let left = ShadersLeft::default();
     app.sub_app_mut(RenderApp)
@@ -313,6 +319,7 @@ fn main() -> ExitCode {
             ),
         );
     let end = app.run();
+    cards::settle();
     update::put_on();
     match end {
         AppExit::Success => ExitCode::SUCCESS,
@@ -524,6 +531,7 @@ fn open_curtain(
         return;
     }
     info!("ready after {:.1} s", time.elapsed_secs());
+    cards::settle();
     travel.arrive();
     next.set(if options.straight {
         Screen::Play

@@ -71,10 +71,24 @@ pub enum Shadows {
     High,
 }
 
+/// The language in which the game talks to the video card.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum Api {
+    /// Starts sooner and is a little faster. Without it the game takes the other one by itself.
+    #[default]
+    Vulkan,
+    DirectX,
+}
+
 /// Every component of the picture on its own. The renderer reads this and nothing else.
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
 #[serde(default)]
 pub struct Video {
+    /// Name of the video card; nothing = the strongest one. Needs a restart.
+    pub card: Option<String>,
+    /// Needs a restart.
+    pub api: Api,
     pub mode: ScreenMode,
     /// Width and height in pixels; nothing = as big as the monitor, for a window as big as is comfortable.
     pub size: Option<[u32; 2]>,
@@ -146,6 +160,8 @@ impl Video {
 impl Default for Video {
     fn default() -> Self {
         Self {
+            card: None,
+            api: Api::default(),
             mode: ScreenMode::default(),
             size: None,
             vsync: true,

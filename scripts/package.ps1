@@ -32,6 +32,8 @@ $folder = Join-Path $Out 'NekoSlime'
 if (Test-Path $folder) { Remove-Item $folder -Recurse -Force }
 New-Item -ItemType Directory -Force $folder | Out-Null
 Copy-Item $exe $folder
+# the shader compiler for DirectX, a part of the Windows SDK that may be given on: the one inside Windows thinks for minutes
+Copy-Item (Join-Path ${env:ProgramFiles(x86)} 'Windows Kits/10/Redist/D3D/x64/dxcompiler.dll') $folder
 Copy-Item (Join-Path $root 'assets') $folder -Recurse
 & (Join-Path $PSScriptRoot 'licenses.ps1') -Out (Join-Path (Resolve-Path $folder) 'LICENSES.txt')
 $zip = Join-Path $Out "NekoSlime-$version-windows.zip"

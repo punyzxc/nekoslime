@@ -668,6 +668,7 @@ fn robot(
                         layout[cat].map_or("none".into(), |p| format!("{},{}", p.at.x, p.at.y))
                     }
                     "screen" => format!("{:?}", screen.get()),
+                    "card" => crate::cards::short(&adapter.name),
                     "update" => crate::update::ready().unwrap_or("none").to_owned(),
                     "chosen" => library.cats[collection.chosen].id.clone(),
                     "favourite" => library.cats[game.profile.pair(&library).0].id.clone(),

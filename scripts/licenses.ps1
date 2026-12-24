@@ -18,9 +18,17 @@ $list = foreach ($crate in $crates) {
     }
     '{0} {1}: {2}' -f $crate.name, $crate.version, $crate.license
 }
+# Microsoft keeps the notices of its shader compiler next to the Windows SDK, as a formatted document
+Add-Type -AssemblyName System.Windows.Forms
+$notices = Get-ChildItem (Join-Path ${env:ProgramFiles(x86)} 'Windows Kits/10/Licenses') -Recurse -Filter sdk_third_party_notices.rtf | Sort-Object FullName | Select-Object -Last 1
+$page = [Windows.Forms.RichTextBox]::new()
+$page.LoadFile($notices.FullName)
+if ($page.Text -notmatch 'LLVM') { throw 'The notices of the shader compiler are not where they were' }
+$texts[$page.Text.Trim()] = [Collections.Generic.List[string]]@('dxcompiler.dll')
 $body = @(
     'NekoSlime is built with these libraries. Thank you to everybody who made them!'
     'The font Neko Maru comes from Onest, see assets/fonts/neko-maru/OFL.txt. The installer and the updates are Velopack, MIT.'
+    'dxcompiler.dll is the DirectX Shader Compiler, (c) Microsoft Corporation, a part of the Windows SDK that may be given on with programs.'
     ''
     $list
     foreach ($text in $texts.Keys) { '', ('=' * 80), ($texts[$text] -join ', '), ('-' * 80), $text }

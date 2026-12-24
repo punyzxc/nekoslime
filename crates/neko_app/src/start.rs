@@ -160,11 +160,16 @@ pub fn open_log(folder: Option<&Folder>) {
         let log = LOG.get().map_or(String::new(), |p| {
             format!("\n\nПодробности записаны в файл:\n{}", p.display())
         });
+        let card = if crate::cards::on_trial() {
+            "\n\nНаверное, не подошла выбранная видеокарта. Открой игру ещё раз: всё будет рисоваться как раньше."
+        } else {
+            ""
+        };
         // only the first crash is worth a window, the rest are its echo
         static SHOWN: OnceLock<()> = OnceLock::new();
         if SHOWN.set(()).is_ok() {
             say(&format!(
-                "Игра неожиданно остановилась. Котики и твои ходы сохранены.{log}"
+                "Игра неожиданно остановилась. Котики и твои ходы сохранены.{card}{log}"
             ));
         }
     }));

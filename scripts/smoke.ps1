@@ -31,5 +31,9 @@ try {
     Invoke-Game 'second start' 'wait:1.5; expect:screen=Home; expect:name.lavender=Нотка; key:Enter; wait:2; expect:screen=Play; expect:flying=0; quit'
     # somebody without any sense presses everything there is
     Invoke-Game 'monkey' 'wait:1.5; monkey:7.90; wait:0.5; quit'
+    # the other way to draw has to come to life as well
+    Set-Content (Join-Path $saves 'settings.json') '{"schema": 1, "app": "smoke", "data": {"video": {"api": "direct_x"}}}'
+    Invoke-Game 'DirectX' 'wait:1; expect:screen=Home; key:Enter; wait:2; expect:screen=Play; quit'
+    if (-not (Select-String -Path (Join-Path $saves 'game.log') -Pattern 'backend: Dx12' -Quiet)) { throw 'DirectX was chosen, but something else has drawn' }
 }
 finally { Remove-Item $work -Recurse -Force }

@@ -8,25 +8,28 @@ use super::{
 };
 use crate::{
     Panel,
+    cards::{Cards, short},
     game::Act,
     probe::Card,
     settings::{Prefs, Sizes},
     sound::Sound,
 };
 use bevy::{
+    ecs::system::SystemParam,
     input_focus::{
         FocusCause, InputFocus, InputFocusVisible,
         tab_navigation::{TabGroup, TabIndex},
     },
     picking::hover::Hovered,
     prelude::*,
+    render::renderer::RenderAdapterInfo,
     ui::BoxShadow,
     ui_widgets::{
         Activate, Slider, SliderRange, SliderStep, SliderThumb, SliderValue, TrackClick,
         ValueChange,
     },
 };
-use neko_storage::{Msaa, PaperTone, Quality, ScreenMode, Settings, Shadows, TimeOfDay};
+use neko_storage::{Api, Msaa, PaperTone, Quality, ScreenMode, Settings, Shadows, TimeOfDay};
 
 #[derive(Resource, Clone, Copy, PartialEq, Eq, Default)]
 pub enum Tab {
@@ -51,6 +54,8 @@ enum Kind {
     },
     /// Resolutions of this monitor.
     Size,
+    /// Video cards of this computer.
+    Card,
     Percent {
         from: u32,
         step: u32,
@@ -179,6 +184,22 @@ static SCREEN: &[Row] = &[
         "Меньше кадров, пока ты не играешь",
         video.rest_when_idle
     ),
+    Row {
+        label: "Видеокарта",
+        note: "", // tells which one draws now, see `tell`
+        kind: Kind::Card,
+    },
+    Row {
+        label: "Графика",
+        note: "Если кадров мало, попробуй DirectX: с ним игра открывается дольше. Сработает после перезапуска",
+        kind: Kind::Choice {
+            names: &["Vulkan", "DirectX 12"],
+            get: |s| s.video.api as usize,
+            set: |s, v| {
+                s.video.api = if v == 0 { Api::Vulkan } else { Api::DirectX };
+            },
+        },
+    },
     switch!(
         "Отдельный поток",
         "Игра и рисование на разных ядрах. Сработает после перезапуска",
@@ -344,6 +365,42 @@ const TRACK: f32 = 250.;
 const THUMB: f32 = 34.;
 const SIZES: usize = 3;
 
+/// What this computer has to offer.
+#[derive(SystemParam)]
+pub struct Computer<'w> {
+    sizes: Res<'w, Sizes>,
+    cards: Res<'w, Cards>,
+    now: Res<'w, RenderAdapterInfo>,
+}
+
+impl Computer<'_> {
+    /// The monitor's own size, then a few smaller ones.
+    fn sizes(&self) -> Vec<UVec2> {
+        let sizes = &self.sizes.0;
+        let whole = sizes.first().copied();
+        let smaller = sizes.iter().copied().filter(|s| Some(*s) != whole);
+        whole.into_iter().chain(smaller.take(SIZES)).collect()
+    }
+
+    /// Nothing if there is only one: then there is nothing to choose.
+    fn cards(&self) -> &[String] {
+        let all = self.cards.names();
+        if all.len() > 1 { all } else { &[] }
+    }
+
+    fn note(&self, row: &Row) -> String {
+        if !matches!(row.kind, Kind::Card) {
+            return row.note.to_owned();
+        }
+        let rest = if self.cards().is_empty() {
+            "Других видеокарт игра не видит"
+        } else {
+            "Выбор сработает после перезапуска"
+        };
+        format!("Сейчас рисует {}. {rest}", short(&self.now.name))
+    }
+}
+
 pub fn open(mut commands: Commands, paint: Res<Paint>, mut tab: ResMut<Tab>) {
     commands
         .spawn((
@@ -474,15 +531,18 @@ pub fn switch_tab(
     mut commands: Commands,
     tab: Res<Tab>,
     paint: Res<Paint>,
-    sizes: Res<Sizes>,
+    computer: Computer,
     list: Single<Entity, With<List>>,
     tabs: Query<(&Opens, &Children)>,
     mut skins: Query<&mut Skin, With<Painted>>,
     children: Query<&Children>,
     mut words: Query<&mut Ink>,
     mut notes: Query<&mut Text, With<Note>>,
+    mut cards: Local<usize>,
 ) {
-    if !tab.is_changed() {
+    // the drivers may answer after the page is open
+    let known = computer.cards().len();
+    if std::mem::replace(&mut *cards, known) == known && !tab.is_changed() {
         return;
     }
     for (to, body) in &tabs {
@@ -505,22 +565,15 @@ pub fn switch_tab(
     list.despawn_children();
     list.with_children(|p| {
         for (i, row) in tab.rows().iter().enumerate() {
-            spawn_row(p, &paint, &sizes, row, i + 1);
+            spawn_row(p, &paint, &computer, row, i + 1);
         }
     });
-}
-
-/// The monitor's own size, then a few smaller ones.
-fn offered(sizes: &Sizes) -> Vec<UVec2> {
-    let whole = sizes.0.first().copied();
-    let smaller = sizes.0.iter().copied().filter(|s| Some(*s) != whole);
-    whole.into_iter().chain(smaller.take(SIZES)).collect()
 }
 
 fn spawn_row(
     parent: &mut ChildSpawnerCommands,
     paint: &Paint,
-    sizes: &Sizes,
+    computer: &Computer,
     row: &'static Row,
     line: usize,
 ) {
@@ -543,10 +596,17 @@ fn spawn_row(
                     return;
                 }
                 Kind::Choice { names, .. } => names.iter().map(|n| (*n).to_owned()).collect(),
-                Kind::Size => offered(sizes)
-                    .iter()
-                    .map(|s| format!("{}×{}", s.x, s.y))
-                    .collect(),
+                Kind::Size => {
+                    let sizes = computer.sizes();
+                    sizes.iter().map(|s| format!("{}×{}", s.x, s.y)).collect()
+                }
+                Kind::Card => match computer.cards() {
+                    [] => vec![short(&computer.now.name)],
+                    cards => {
+                        let names = cards.iter().map(|name| short(name));
+                        std::iter::once("Авто".to_owned()).chain(names).collect()
+                    }
+                },
             };
             p.spawn((
                 Node {
@@ -660,15 +720,21 @@ fn slider(
 }
 
 /// The number of the chosen value in its row.
-fn chosen(row: &Row, prefs: &Prefs, sizes: &Sizes) -> usize {
+fn chosen(row: &Row, prefs: &Prefs, computer: &Computer) -> usize {
     match &row.kind {
         Kind::Choice { get, .. } => get(&prefs.0),
         Kind::Size => {
-            let offered = offered(sizes);
+            let sizes = computer.sizes();
             let now = prefs.video.size.map(UVec2::from);
             now.map_or(0, |s| {
-                offered.iter().position(|o| *o == s).unwrap_or(usize::MAX)
+                sizes.iter().position(|o| *o == s).unwrap_or(usize::MAX)
             })
+        }
+        // a card that is gone is not looked for: the game takes one by itself
+        Kind::Card => {
+            let mut cards = computer.cards().iter();
+            let place = cards.position(|name| Some(name) == prefs.video.card.as_ref());
+            place.map_or(0, |i| i + 1)
         }
         Kind::Percent { .. } => 0,
     }
@@ -677,7 +743,7 @@ fn chosen(row: &Row, prefs: &Prefs, sizes: &Sizes) -> usize {
 /// Shows the current values in all rows.
 pub fn refresh(
     prefs: Res<Prefs>,
-    sizes: Res<Sizes>,
+    computer: Computer,
     mut commands: Commands,
     mut picks: Query<(&Pick, &mut Chosen)>,
     mut values: Query<(&mut Text, &Value)>,
@@ -685,12 +751,12 @@ pub fn refresh(
     mut fills: Query<(&mut Node, &Fill, Has<SliderThumb>)>,
 ) {
     for (pick, mut mark) in &mut picks {
-        let on = chosen(pick.0, &prefs, &sizes) == pick.1;
+        let on = chosen(pick.0, &prefs, &computer) == pick.1;
         mark.set_if_neq(Chosen(on.then_some(Hue::Chosen)));
     }
     let percent_of = |row: &Row| match &row.kind {
         Kind::Percent { get, .. } => get(&prefs.0),
-        Kind::Choice { .. } | Kind::Size => 0,
+        Kind::Choice { .. } | Kind::Size | Kind::Card => 0,
     };
     for (mut text, value) in &mut values {
         let now = format!("{} %", percent_of(value.0));
@@ -725,15 +791,17 @@ pub fn refresh(
 pub fn tell(
     time: Res<Time<Real>>,
     card: Card,
+    computer: Computer,
     lines: Query<(&Line, &Hovered)>,
     mut notes: Query<&mut Text, (With<Note>, Without<Speed>)>,
     mut speeds: Query<(&mut Text, &Speed)>,
     mut meter: Local<(f32, u32)>,
 ) {
     if let Some((line, _)) = lines.iter().find(|(_, h)| h.0) {
+        let note = computer.note(line.0);
         for mut text in &mut notes {
-            if text.0 != line.0.note {
-                line.0.note.clone_into(&mut text.0);
+            if text.0 != note {
+                text.0.clone_from(&note);
             }
         }
     }
@@ -799,7 +867,7 @@ pub fn activate(
     picks: Query<&Pick>,
     tabs: Query<&Opens>,
     mut tab: ResMut<Tab>,
-    sizes: Res<Sizes>,
+    computer: Computer,
     mut prefs: ResMut<Prefs>,
     mut sounds: MessageWriter<Sound>,
 ) {
@@ -807,9 +875,13 @@ pub fn activate(
         match &row.kind {
             Kind::Choice { set, .. } => set(&mut prefs.0, *i),
             Kind::Size => {
-                let size = offered(&sizes).get(*i).map(UVec2::to_array);
+                let size = computer.sizes().get(*i).map(UVec2::to_array);
                 // the monitor's own size is not written down: another monitor has another one
                 prefs.video.size = size.filter(|_| *i > 0);
+            }
+            Kind::Card => {
+                let named = i.checked_sub(1).and_then(|i| computer.cards().get(i));
+                prefs.video.card = named.cloned();
             }
             Kind::Percent { .. } => {}
         }
