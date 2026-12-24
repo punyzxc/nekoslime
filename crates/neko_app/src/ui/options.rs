@@ -9,6 +9,7 @@ use super::{
 use crate::{
     Panel,
     cards::{Cards, short},
+    check::Check,
     game::Act,
     probe::Card,
     settings::{Prefs, Sizes},
@@ -60,6 +61,8 @@ enum Kind {
     Size,
     /// Video cards of this computer.
     Card,
+    /// A button that finds out who is slow, the card or the game.
+    Check,
     Percent {
         from: u32,
         step: u32,
@@ -289,6 +292,11 @@ static COMPUTER: &[Row] = &[
             },
         },
     },
+    Row {
+        label: "Мало кадров?",
+        note: "Игра на 8 секунд нагрузит видеокарту и скажет, в чём дело: в ней или в игре",
+        kind: Kind::Check,
+    },
     switch!(
         "Быстрый отклик",
         "Котик меньше отстаёт от мыши, но кадров может стать меньше. Сработает после перезапуска",
@@ -382,6 +390,9 @@ pub struct Volume(&'static Row);
 pub struct Fill(&'static Row);
 #[derive(Component)]
 pub struct Note;
+/// Under the lines: what the check has found out.
+#[derive(Component)]
+pub struct Verdict;
 /// Frames per second, and what the card needs for one.
 #[derive(Component)]
 pub enum Speed {
@@ -600,6 +611,17 @@ pub fn switch_tab(
         for (i, row) in tab.rows().iter().enumerate() {
             spawn_row(p, &paint, &computer, row, i + 1);
         }
+        if *tab == Tab::Computer {
+            p.spawn((
+                Node {
+                    margin: UiRect::top(px(16)),
+                    ..default()
+                },
+                paint.text("", 21., Hue::Word),
+                Verdict,
+            ))
+            .insert(TextLayout::default());
+        }
     });
 }
 
@@ -633,6 +655,7 @@ fn spawn_row(
                     let sizes = computer.sizes();
                     sizes.iter().map(|s| format!("{}×{}", s.x, s.y)).collect()
                 }
+                Kind::Check => vec!["Проверить видеокарту".to_owned()],
                 Kind::Card => match computer.cards() {
                     [] => vec![short(&computer.now.name)],
                     cards => {
@@ -769,6 +792,7 @@ fn chosen(row: &Row, prefs: &Prefs, computer: &Computer) -> usize {
             let place = cards.position(|name| Some(name) == prefs.video.card.as_ref());
             place.map_or(0, |i| i + 1)
         }
+        Kind::Check => usize::MAX,
         Kind::Percent { .. } => 0,
     }
 }
@@ -789,7 +813,7 @@ pub fn refresh(
     }
     let percent_of = |row: &Row| match &row.kind {
         Kind::Percent { get, .. } => get(&prefs.0),
-        Kind::Choice { .. } | Kind::Size | Kind::Card => 0,
+        Kind::Choice { .. } | Kind::Size | Kind::Card | Kind::Check => 0,
     };
     for (mut text, value) in &mut values {
         let now = format!("{} %", percent_of(value.0));
@@ -816,6 +840,14 @@ pub fn refresh(
         };
         if (node.width, node.left) != want {
             (node.width, node.left) = want;
+        }
+    }
+}
+
+pub fn judge(check: Res<Check>, mut verdicts: Query<&mut Text, With<Verdict>>) {
+    for mut text in &mut verdicts {
+        if text.0 != check.words() {
+            check.words().clone_into(&mut text.0);
         }
     }
 }
@@ -901,6 +933,7 @@ pub fn activate(
     tabs: Query<&Opens>,
     mut tab: ResMut<Tab>,
     computer: Computer,
+    mut check: ResMut<Check>,
     mut prefs: ResMut<Prefs>,
     mut sounds: MessageWriter<Sound>,
 ) {
@@ -916,6 +949,8 @@ pub fn activate(
                 let named = i.checked_sub(1).and_then(|i| computer.cards().get(i));
                 prefs.video.card = named.cloned();
             }
+            Kind::Check if check.running() => {}
+            Kind::Check => check.begin(),
             Kind::Percent { .. } => {}
         }
         sounds.write(Sound::Click);

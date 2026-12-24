@@ -3465,7 +3465,7 @@ dependencies = [
 
 [[package]]
 name = "neko_app"
-version = "0.1.1"
+version = "0.1.2"
 dependencies = [
  "bevy",
  "bevy_framepace",
@@ -3488,7 +3488,7 @@ dependencies = [
 
 [[package]]
 name = "neko_content"
-version = "0.1.1"
+version = "0.1.2"
 dependencies = [
  "neko_core",
  "serde",
@@ -3497,11 +3497,11 @@ dependencies = [
 
 [[package]]
 name = "neko_core"
-version = "0.1.1"
+version = "0.1.2"
 
 [[package]]
 name = "neko_slime"
-version = "0.1.1"
+version = "0.1.2"
 dependencies = [
  "bytemuck",
  "glam",
@@ -3509,7 +3509,7 @@ dependencies = [
 
 [[package]]
 name = "neko_storage"
-version = "0.1.1"
+version = "0.1.2"
 dependencies = [
  "dirs",
  "neko_content",

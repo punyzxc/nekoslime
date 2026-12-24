@@ -52,6 +52,7 @@ pub fn plugin(app: &mut App) {
                     options::switch_tab,
                     options::refresh,
                     options::tell,
+                    options::judge,
                 )
                     .chain()
                     .run_if(in_state(Panel::Settings)),

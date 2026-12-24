@@ -5,6 +5,7 @@
 mod atlas;
 mod cards;
 mod cats;
+mod check;
 mod collection;
 mod engine;
 mod folk;
@@ -180,6 +181,7 @@ fn main() -> ExitCode {
         engine::plugin,
         layers::plugin,
         cards::plugin,
+        check::plugin,
         trouble::plugin,
     ));
     let left = ShadersLeft::default();
@@ -249,7 +251,7 @@ fn main() -> ExitCode {
             Update,
             (
                 open_curtain.run_if(in_state(Screen::Loading)),
-                settings::apply_to_window.run_if(resource_changed::<Prefs>),
+                settings::apply_to_window.run_if(settings::window_has_to_change),
                 settings::apply_to_picture.run_if(resource_changed::<Prefs>),
                 settings::save.run_if(resource_changed::<Prefs>),
                 settings::fit_picture,

@@ -1,6 +1,7 @@
 //! Applies the settings to the running game. Every switch in the menu ends up here.
 use crate::{
     Screen,
+    check::Check,
     hand::{Attention, Mouse},
     look,
     scene::{AirLayer, KeyLight, Leaf, MainCamera, Picture, Rays},
@@ -91,8 +92,13 @@ pub fn wear_icon(window: Single<Entity, With<PrimaryWindow>>, _main_thread: NonS
     });
 }
 
+pub fn window_has_to_change(prefs: Res<Prefs>, check: Res<Check>) -> bool {
+    prefs.is_changed() || check.is_changed()
+}
+
 pub fn apply_to_window(
     prefs: Res<Prefs>,
+    check: Res<Check>,
     options: Res<Options>,
     window: Single<(&mut Window, Option<&OnMonitor>), With<PrimaryWindow>>,
     monitors: Query<(Entity, &Monitor, Has<PrimaryMonitor>)>,
@@ -100,7 +106,8 @@ pub fn apply_to_window(
 ) {
     let v = &prefs.video;
     let (mut window, on) = window.into_inner();
-    let present = if v.vsync {
+    // a check wants to see everything the card can do
+    let present = if v.vsync && !check.running() {
         PresentMode::AutoVsync
     } else {
         PresentMode::AutoNoVsync
@@ -382,7 +389,7 @@ pub fn fit_to_computer(
 pub fn pace(
     time: Res<Time<Real>>,
     prefs: Res<Prefs>,
-    (mouse, attention): (Res<Mouse>, Res<Attention>),
+    (mouse, attention, check): (Res<Mouse>, Res<Attention>, Res<Check>),
     window: Single<&Window, With<PrimaryWindow>>,
     keys: Res<ButtonInput<KeyCode>>,
     buttons: Res<ButtonInput<MouseButton>>,
@@ -413,6 +420,9 @@ pub fn pace(
     // Windows says nothing about it, but no other window is that small
     if window.physical_width() < 200 {
         at_most(HIDDEN_FPS);
+    }
+    if check.running() {
+        limit = 0;
     }
     if *now != Some(limit) {
         *now = Some(limit);
