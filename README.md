@@ -58,8 +58,15 @@
 | Дать котику имя, сделать любимчиком | <kbd>F2</kbd>, <kbd>F</kbd> |
 | Пауза, шаг назад | <kbd>Esc</kbd> |
 
+## Установка
+Скачайте [NekoSlime-Setup.exe](https://github.com/punyzxc/nekoslime/releases/latest/download/NekoSlime-Setup.exe) и откройте. Права администратора не нужны, на рабочем столе появится котик.
+
+Windows может предупредить, что не знает издателя: у маленьких игр нет платной подписи. Нажмите «Подробнее», потом «Выполнить в любом случае».
+
+Новые версии игра скачивает отсюда же, с GitHub, и ставит их, когда её закрывают. Выключается это в настройках, на странице «Экран». Удалить игру можно в «Приложениях» Windows, сохранения при этом остаются.
+
 ## Сборка
-Готовой программы для скачивания пока нет. Нужны Windows, [Rust](https://rustup.rs) (версию подскажет `rust-toolchain.toml`) и инструменты сборки C++ из Visual Studio.
+Нужны Windows, [Rust](https://rustup.rs) (версию подскажет `rust-toolchain.toml`) и инструменты сборки C++ из Visual Studio.
 
 ```powershell
 cargo run --release -p neko_app
@@ -71,6 +78,7 @@ cargo run --release -p neko_app
 |---|---|
 | `scripts/check.ps1` | формат, проверка кода и тесты |
 | `scripts/package.ps1` | папка и архив с `NekoSlime.exe` |
+| `scripts/release.ps1` | установщик и файлы обновления, с `-Publish` ещё и новая версия на GitHub |
 | `scripts/smoke.ps1` | дважды запускает собранную игру, проходит меню, котиков, острова и стол, проверяет сохранение |
 | `NekoSlime.exe --benchmark` | замер скорости на этом компьютере, [последние числа](docs/PERFORMANCE.md) |
 

@@ -15,6 +15,8 @@ pub struct Settings {
     pub paper: PaperTone,
     /// Cats under the pointer do not tell their names.
     pub hide_names: bool,
+    /// New versions do not come by themselves.
+    pub stay_as_is: bool,
 }
 
 /// The light and the dark theme are day and night of the little world.

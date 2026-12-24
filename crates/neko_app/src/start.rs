@@ -29,6 +29,8 @@ pub struct Options {
     pub size: Option<UVec2>,
     /// Skip the menu.
     pub straight: bool,
+    /// New versions come from this folder or address and not from the usual place.
+    pub updates: Option<String>,
     /// Measure the speed in both views, write a report next to the saves and leave.
     pub benchmark: bool,
 }
@@ -43,6 +45,7 @@ impl Options {
                 "--data" => o.data = Some(value()?.into()),
                 "--shots" => o.shots = Some(value()?.into()),
                 "--play" => o.play = Some(value()?),
+                "--updates" => o.updates = Some(value()?),
                 "--straight" => o.straight = true,
                 "--benchmark" => {
                     o.benchmark = true;
@@ -96,6 +99,12 @@ impl Store {
                 _lock: None,
             }),
         }
+    }
+
+    /// Nothing of this kind has been saved here before.
+    pub fn is_new<T: Document>(&self) -> bool {
+        let folder = self.folder.as_ref();
+        folder.is_some_and(|f| !f.path().join(T::FILE).exists())
     }
 
     pub fn load<T: Document>(&self) -> Loaded<T> {

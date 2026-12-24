@@ -25,6 +25,7 @@ mod stage;
 mod start;
 mod tables;
 mod ui;
+mod update;
 mod view;
 mod visitor;
 
@@ -87,6 +88,7 @@ struct ShadersLeft(Arc<AtomicUsize>);
 struct Greeting(String);
 
 fn main() -> ExitCode {
+    update::hello();
     let options = match Options::read(std::env::args().skip(1)) {
         Ok(o) => o,
         Err(e) => return refuse(&format!("Не понимаю параметры запуска: {e}.")),
@@ -113,7 +115,9 @@ fn main() -> ExitCode {
             ));
         }
     };
+    let first_time = store.is_new::<Settings>() && !options.benchmark;
     let mut settings = store.load::<Settings>();
+    update::catch_up(!settings.value.stay_as_is, &options);
     let profile = store.load::<Profile>();
     if options.benchmark {
         store.close();
@@ -167,6 +171,9 @@ fn main() -> ExitCode {
         .insert_resource(left.clone())
         .add_systems(Render, count_shaders.in_set(RenderSystems::Cleanup));
 
+    if first_time {
+        app.insert_resource(settings::FirstTime);
+    }
     if let Some(robot) = robot {
         app.insert_resource(robot);
     }
@@ -200,7 +207,14 @@ fn main() -> ExitCode {
         .add_message::<tables::Thud>()
         .add_systems(
             Startup,
-            (settings::few_lamps, ui::prepare, build, sound::load).chain(),
+            (
+                settings::wear_icon,
+                settings::few_lamps,
+                ui::prepare,
+                build,
+                sound::load,
+            )
+                .chain(),
         )
         .add_systems(
             StateTransition,
@@ -225,6 +239,8 @@ fn main() -> ExitCode {
                 settings::focus,
                 settings::pace,
                 report_failed_saves,
+                update::look_around,
+                settings::fit_to_computer.run_if(resource_exists::<settings::FirstTime>),
             ),
         )
         .add_systems(
@@ -296,7 +312,9 @@ fn main() -> ExitCode {
                 settings::save_light,
             ),
         );
-    match app.run() {
+    let end = app.run();
+    update::put_on();
+    match end {
         AppExit::Success => ExitCode::SUCCESS,
         AppExit::Error(code) => ExitCode::from(code.get()),
     }

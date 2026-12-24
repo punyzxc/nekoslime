@@ -18,7 +18,10 @@ if (-not $NoBuild) {
         "--remap-path-prefix=$home_=home"
         '-Ctarget-feature=+crt-static'
     ) -join [char]0x1f
-    try { cargo build --release --locked -p neko_app } finally { Remove-Item Env:CARGO_ENCODED_RUSTFLAGS }
+    # the library for safe connections is written in C and notes its own paths, the compiler cuts them off
+    $sources = Join-Path ($env:CARGO_HOME ?? (Join-Path $home_ '.cargo')) 'registry\src\'
+    $env:AWS_LC_SYS_CFLAGS = "/d1trimfile:$sources"
+    try { cargo build --release --locked -p neko_app } finally { Remove-Item Env:CARGO_ENCODED_RUSTFLAGS, Env:AWS_LC_SYS_CFLAGS }
     if ($LASTEXITCODE) { throw 'The build failed' }
 }
 
@@ -30,6 +33,7 @@ if (Test-Path $folder) { Remove-Item $folder -Recurse -Force }
 New-Item -ItemType Directory -Force $folder | Out-Null
 Copy-Item $exe $folder
 Copy-Item (Join-Path $root 'assets') $folder -Recurse
+& (Join-Path $PSScriptRoot 'licenses.ps1') -Out (Join-Path (Resolve-Path $folder) 'LICENSES.txt')
 $zip = Join-Path $Out "NekoSlime-$version-windows.zip"
 Compress-Archive $folder $zip -Force
 $size = (Get-ChildItem $folder -Recurse -File | Measure-Object Length -Sum).Sum

@@ -4,10 +4,13 @@ use crate::{
     hand::{Attention, Mouse},
     look,
     scene::{AirLayer, KeyLight, Leaf, MainCamera, Picture, Rays},
+    stage::Travel,
     start::{Options, Store},
+    ui::toast::Toast,
 };
 use bevy::{
     core_pipeline::prepass::DepthPrepass,
+    ecs::system::NonSendMarker,
     light::{DirectionalLightShadowMap, cluster::GlobalClusterSettings},
     pbr::ScreenSpaceTransmission,
     post_process::{
@@ -19,9 +22,10 @@ use bevy::{
         Monitor, OnMonitor, PresentMode, PrimaryMonitor, PrimaryWindow, VideoModeSelection,
         WindowMode,
     },
+    winit::WINIT_WINDOWS,
 };
 use bevy_framepace::{FramepaceSettings, Limiter};
-use neko_storage::{self as storage, ScreenMode, Settings, Shadows};
+use neko_storage::{self as storage, Quality, ScreenMode, Settings, Shadows};
 use std::time::Duration;
 
 /// Current settings. Whoever changes them does nothing else: applying and saving happen by themselves.
@@ -72,6 +76,17 @@ pub fn list_sizes(
     all.sort_unstable_by_key(|s| std::cmp::Reverse((s.y, s.x)));
     all.dedup_by_key(|s| s.y);
     sizes.set_if_neq(Sizes(all));
+}
+
+/// The window shows the same cat as the program file. Its number in the file is 1.
+pub fn wear_icon(window: Single<Entity, With<PrimaryWindow>>, _main_thread: NonSendMarker) {
+    #[cfg(windows)]
+    WINIT_WINDOWS.with_borrow(|all| {
+        use winit::{platform::windows::IconExtWindows, window::Icon};
+        if let Some(window) = all.get_window(*window) {
+            window.set_window_icon(Icon::from_resource(1, None).ok());
+        }
+    });
 }
 
 pub fn apply_to_window(
@@ -297,6 +312,57 @@ pub fn fit_picture(
         });
     }
     ui.0 = (window.height() / 1080.).clamp(0.5, 2.5);
+}
+
+/// The very first evening on this computer: nobody has chosen the settings yet.
+#[derive(Resource)]
+pub struct FirstTime;
+
+/// So many seconds of the first screen are enough to judge.
+const TRIAL: f32 = 2.5;
+/// A longer frame than this, in milliseconds, and the movement is not smooth any more.
+const TOO_LONG: f32 = 22.;
+
+/// On a computer that is too slow for the whole beauty the game itself takes a lighter set, only once.
+pub fn fit_to_computer(
+    mut commands: Commands,
+    time: Res<Time<Real>>,
+    screen: Res<State<Screen>>,
+    attention: Res<Attention>,
+    travel: Res<Travel>,
+    mut prefs: ResMut<Prefs>,
+    mut toasts: MessageWriter<Toast>,
+    mut trial: Local<(f32, u32)>,
+) {
+    // without attention, or while the light comes up, frames tell nothing about the computer
+    if *screen.get() != Screen::Home || !attention.0 || travel.dark() > 0. {
+        *trial = (0., 0);
+        return;
+    }
+    trial.0 += time.delta_secs();
+    trial.1 += 1;
+    if trial.0 < TRIAL {
+        return;
+    }
+    let frame = trial.0 * 1000. / trial.1 as f32;
+    *trial = (0., 0);
+    let lighter = match prefs.video.quality() {
+        Some(Quality::High) => Some(Quality::Medium),
+        Some(Quality::Medium) => Some(Quality::Low),
+        // the player was here first, or there is nothing lighter
+        _ => None,
+    };
+    let Some(lighter) = lighter.filter(|_| frame > look::num("long", TOO_LONG)) else {
+        // written down, so nobody asks again
+        prefs.set_changed();
+        commands.remove_resource::<FirstTime>();
+        return;
+    };
+    info!("{frame:.1} ms for a frame, {lighter:?} is enough");
+    prefs.video.set_quality(lighter);
+    toasts.write(Toast::new(
+        "Картинка стала легче, чтобы всё двигалось плавно. Вернуть можно в настройках",
+    ));
 }
 
 /// Fewer frames when nobody plays or the window is behind another one.

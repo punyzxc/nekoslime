@@ -184,6 +184,19 @@ static SCREEN: &[Row] = &[
         "Игра и рисование на разных ядрах. Сработает после перезапуска",
         video.parallel
     ),
+    Row {
+        label: "Обновления",
+        note: concat!(
+            "Версия ",
+            env!("CARGO_PKG_VERSION"),
+            ". Новая скачается сама и поставится, когда закроешь игру"
+        ),
+        kind: Kind::Choice {
+            names: NO_YES,
+            get: |s| usize::from(!s.stay_as_is),
+            set: |s, v| s.stay_as_is = v == 0,
+        },
+    },
 ];
 
 static PICTURE: &[Row] = &[
