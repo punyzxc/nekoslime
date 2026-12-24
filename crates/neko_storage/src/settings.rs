@@ -109,6 +109,8 @@ pub struct Video {
     /// Width and height in pixels; nothing = as big as the monitor, for a window as big as is comfortable.
     pub size: Option<[u32; 2]>,
     pub vsync: bool,
+    /// The picture follows the mouse sooner, but there may be fewer frames. Needs a restart.
+    pub quick: bool,
     /// Frames per second; 0 means no limit.
     pub fps_limit: u32,
     /// Fewer frames while nobody plays.
@@ -183,6 +185,7 @@ impl Default for Video {
             mode: ScreenMode::default(),
             size: None,
             vsync: true,
+            quick: false,
             fps_limit: 0,
             rest_when_idle: true,
             render_scale: 100,

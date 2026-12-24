@@ -6,10 +6,12 @@ use crate::{Screen, settings::Prefs, start::Options, ui::toast::Toast};
 use bevy::prelude::*;
 use std::{
     ffi::OsString,
+    fs::File,
     sync::{
         OnceLock,
         atomic::{AtomicBool, Ordering},
     },
+    time::{Duration, Instant},
 };
 use velopack::{UpdateCheck, UpdateManager, VelopackApp, VelopackAsset, sources::AutoSource};
 
@@ -30,6 +32,23 @@ pub fn hello() {
         .set_auto_apply_on_startup(false)
         .on_restarted(|_| FRESH.store(true, Ordering::Relaxed))
         .run();
+}
+
+/// Right after a game the new version is still being put on, and that stops whatever runs out of this folder.
+/// So the game does nothing until it is over: if it is stopped here, it leaves no traces and simply opens the next time.
+pub fn let_it_finish() {
+    let Some(lock) = std::env::current_exe().ok().and_then(|exe| {
+        let folder = exe.parent()?.parent()?;
+        Some(folder.join("packages/.velopack_lock"))
+    }) else {
+        return;
+    };
+    // whoever puts it on keeps this file for himself
+    let busy = || lock.exists() && File::open(&lock).is_err();
+    let since = Instant::now();
+    while busy() && since.elapsed() < Duration::from_secs(15) {
+        std::thread::sleep(Duration::from_millis(100));
+    }
 }
 
 /// The last game ended before it could put the new version on, for example with the computer. Does not come back if it works.

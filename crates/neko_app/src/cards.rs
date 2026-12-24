@@ -1,6 +1,9 @@
 //! Which video card draws the game, and in which language the game talks to it. A laptop often has two: a strong one, and a small one inside the processor.
 //! By itself the game takes the strong one and Vulkan. The player may choose otherwise, and it works from the next start on.
-use crate::{look, start::Store};
+use crate::{
+    look,
+    start::{Store, say},
+};
 use bevy::{
     prelude::*,
     render::{
@@ -30,6 +33,18 @@ impl Cards {
 
 /// The "card" of this maker is the processor in disguise, a picture from it takes seconds.
 const MICROSOFT: u32 = 0x1414;
+
+/// Without a driver Windows offers the processor instead of the card, and the first picture would never come.
+pub fn nobody_draws(now: Res<RenderAdapterInfo>) {
+    if now.vendor == MICROSOFT && look::num("warp", 0.) == 0. {
+        // nobody has chosen this card, so nothing is given up next time
+        settle();
+        say(
+            "Windows не видит видеокарту: похоже, не установлен её драйвер. Без него игра не сможет ничего нарисовать.\n\nПоставь драйвер с сайта NVIDIA, AMD или Intel и открой игру снова.",
+        );
+        std::process::exit(1);
+    }
+}
 
 /// Lies next to the saves from the start until the first picture, when the player has chosen how to draw.
 /// Whoever finds it at the next start knows that the game never came to life that way.

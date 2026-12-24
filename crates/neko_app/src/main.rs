@@ -43,11 +43,12 @@ use bevy::{
 };
 use game::{Game, Library};
 use neko_content::Content;
-use neko_storage::{Notice, Profile, Settings};
+use neko_storage::{Notice, Profile, Settings, Video};
 use settings::Prefs;
 use stage::Place;
 use start::{Opened, Options, Store, say};
 use std::{
+    num::NonZero,
     path::PathBuf,
     process::ExitCode,
     sync::{
@@ -105,6 +106,7 @@ fn main() -> ExitCode {
         Opened::Ready(store) => store,
         Opened::AlreadyRunning => return refuse("NekoSlime уже открыта, вторая копия не нужна."),
     };
+    update::let_it_finish();
     start::open_log(store.folder.as_ref());
     let Some(assets) = start::assets() else {
         return refuse(
@@ -161,7 +163,7 @@ fn main() -> ExitCode {
             ..default()
         })
         .set(WindowPlugin {
-            primary_window: Some(window(&options)),
+            primary_window: Some(window(&options, &settings.value.video)),
             ..default()
         })
         .set(cards::renderer(&settings.value.video));
@@ -223,7 +225,14 @@ fn main() -> ExitCode {
         .add_message::<tables::Thud>()
         .add_systems(
             Startup,
-            (settings::wear_icon, settings::few_lamps, ui::prepare, build).chain(),
+            (
+                cards::nobody_draws,
+                settings::wear_icon,
+                settings::few_lamps,
+                ui::prepare,
+                build,
+            )
+                .chain(),
         )
         .add_systems(
             StateTransition,
@@ -337,7 +346,7 @@ fn refuse(text: &str) -> ExitCode {
     ExitCode::FAILURE
 }
 
-fn window(options: &Options) -> Window {
+fn window(options: &Options, video: &Video) -> Window {
     let size = options.size.unwrap_or(UVec2::new(1600, 900));
     let mut resolution = WindowResolution::new(size.x, size.y);
     if options.size.is_some() {
@@ -356,6 +365,8 @@ fn window(options: &Options) -> Window {
             WindowPosition::Centered(MonitorSelection::Primary)
         },
         decorations: options.size.is_none(),
+        // the engine keeps two pictures ready, and each of them shows where the mouse was before
+        desired_maximum_frame_latency: video.quick.then_some(NonZero::<u32>::MIN),
         resize_constraints: WindowResizeConstraints {
             min_width: 960.,
             min_height: 540.,
