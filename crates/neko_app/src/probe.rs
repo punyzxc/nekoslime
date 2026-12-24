@@ -5,7 +5,7 @@ use crate::{
     cats::{Cats, LightCamera},
     collection::{Collection, Gallery},
     game::{Game, Library},
-    scene::MainCamera,
+    scene::{MainCamera, Picture},
     settings::Prefs,
     sound::Night,
     start::{Options, Store},
@@ -24,7 +24,7 @@ use bevy::{
     render::{
         Render, RenderApp, RenderSystems,
         diagnostic::RenderDiagnosticsPlugin,
-        renderer::{RenderAdapterInfo, RenderGraph, RenderGraphSystems},
+        renderer::{RenderAdapterInfo, RenderDevice, RenderGraph, RenderGraphSystems},
         view::screenshot::{Screenshot, ScreenshotCaptured, save_to_disk},
     },
     window::{PrimaryWindow, WindowEvent},
@@ -153,9 +153,14 @@ pub struct Card<'w> {
 impl Card<'_> {
     /// Milliseconds of the card for one frame.
     pub fn time(&self) -> f64 {
+        self.sum("elapsed_gpu")
+    }
+
+    /// Everything of one kind that the engine has measured in the last second.
+    fn sum(&self, what: &str) -> f64 {
         self.diagnostics
             .iter()
-            .filter(|x| x.path().as_str().contains("elapsed_gpu"))
+            .filter(|x| x.path().as_str().contains(what))
             .filter(|x| {
                 x.measurement()
                     .is_some_and(|m| m.time.elapsed().as_secs_f32() < 1.)
@@ -163,6 +168,40 @@ impl Card<'_> {
             .filter_map(|x| x.average())
             .sum()
     }
+}
+
+/// Once in a while the log says how fast the game is: whoever has a slow computer can send it.
+fn diary(
+    time: Res<Time<Real>>,
+    screen: Res<State<Screen>>,
+    picture: Res<Picture>,
+    images: Res<Assets<Image>>,
+    meter: Res<Meter>,
+    card: Card,
+    mut timer: Local<f32>,
+) {
+    if *screen.get() == Screen::Loading {
+        return;
+    }
+    *timer -= time.delta_secs();
+    if *timer > 0. && !screen.is_changed() {
+        return;
+    }
+    // a new place shows how fast it is only after a few seconds
+    if screen.is_changed() {
+        *timer = 6.;
+        return;
+    }
+    *timer = 60.;
+    let size = images.get(&picture.target).map_or(UVec2::ZERO, Image::size);
+    info!(
+        "{:?}: {:.0} fps, {:.1} ms of the card for a picture of {}x{}",
+        screen.get(),
+        meter.report().fps,
+        card.time(),
+        size.x,
+        size.y
+    );
 }
 
 #[derive(Component)]
@@ -214,6 +253,15 @@ fn overlay(
             r.work,
             card.time()
         );
+        // only if the player wants everything to be measured
+        let triangles = card.sum("clipper_primitives_out");
+        if triangles > 0. {
+            text.0 += &format!(
+                "\n{:.0} thousand triangles\n{:.1} million pixels",
+                triangles / 1e3,
+                card.sum("fragment_shader_invocations") / 1e6
+            );
+        }
     }
 }
 
@@ -256,6 +304,10 @@ enum Step {
     Visit(usize),
     /// The game goes so many times faster; the robot itself does not.
     Pace(f32),
+    /// The window is rolled up, or comes back.
+    Roll(bool),
+    /// The video card is gone; the game has to come back and go on with these steps.
+    Lose(String),
     Quit,
 }
 
@@ -352,7 +404,14 @@ impl Robot {
     /// `wait:1; over:3.0; down; at:0.5,-0.5; key:R; up; shot:name; expect:placed=1; quit`
     pub fn parse(text: &str) -> Result<Self, String> {
         let mut steps = VecDeque::new();
-        for part in text.split(';').map(str::trim).filter(|p| !p.is_empty()) {
+        let mut rest = text;
+        while !rest.is_empty() {
+            let (part, after) = rest.split_once(';').unwrap_or((rest, ""));
+            rest = after;
+            let part = part.trim();
+            if part.is_empty() {
+                continue;
+            }
             let (name, value) = part.split_once(':').unwrap_or((part, ""));
             let number = |s: &str| s.trim().parse::<f32>().map_err(|e| format!("{part}: {e}"));
             match name {
@@ -418,6 +477,17 @@ impl Robot {
                     monkey(&mut steps, number(seed)? as u32, number(count)? as usize)?;
                 }
                 "pace" => steps.push_back(Step::Pace(number(value)?)),
+                "roll" => steps.push_back(Step::Roll(value == "up")),
+                // whatever comes after it is played by the game that has come back
+                "lose" => {
+                    steps.extend([
+                        Step::Lose(rest.to_owned()),
+                        Step::Wait(20.),
+                        Step::Expect("card".into(), "gone".into()),
+                        Step::Quit,
+                    ]);
+                    break;
+                }
                 "quit" => steps.push_back(Step::Quit),
                 _ => return Err(format!("the robot does not know `{part}`")),
             }
@@ -480,7 +550,7 @@ fn robot(
     ),
     (mut meter, drawing): (ResMut<Meter>, Res<Drawing>),
     card: Card,
-    adapter: Res<RenderAdapterInfo>,
+    (adapter, device): (Res<RenderAdapterInfo>, Res<RenderDevice>),
     shots: Query<(), With<Screenshot>>,
     (mut all, mut moves, mut clicks, mut keys, mut wheels): (
         ResMut<Messages<WindowEvent>>,
@@ -713,6 +783,15 @@ fn robot(
                 window.resolution.set_physical_resolution(*w, *h);
                 true
             }
+            Step::Roll(up) => {
+                window.set_minimized(*up);
+                true
+            }
+            Step::Lose(rest) => {
+                crate::trouble::robot_goes_on_with(rest);
+                device.wgpu_device().destroy();
+                true
+            }
             Step::Bare => {
                 commands.insert_resource(BareScene);
                 true
@@ -819,7 +898,7 @@ pub fn plugin(app: &mut App) {
         )
         .add_systems(First, frame_starts)
         .add_systems(Last, work_ends)
-        .add_systems(Update, overlay)
+        .add_systems(Update, (overlay, diary))
         .add_systems(
             First,
             robot

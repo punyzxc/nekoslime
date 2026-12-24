@@ -25,6 +25,7 @@ mod sound;
 mod stage;
 mod start;
 mod tables;
+mod trouble;
 mod ui;
 mod update;
 mod view;
@@ -53,6 +54,7 @@ use std::{
         Arc,
         atomic::{AtomicUsize, Ordering},
     },
+    time::Instant,
 };
 
 #[derive(States, Default, Clone, Copy, Debug, PartialEq, Eq, Hash)]
@@ -89,6 +91,7 @@ struct ShadersLeft(Arc<AtomicUsize>);
 struct Greeting(String);
 
 fn main() -> ExitCode {
+    let born = Instant::now();
     update::hello();
     let options = match Options::read(std::env::args().skip(1)) {
         Ok(o) => o,
@@ -139,6 +142,10 @@ fn main() -> ExitCode {
     });
     let greeting = greeting.or(given_up
         .then_some("С выбранной видеокартой игра не открылась, поэтому всё рисуется как раньше"));
+    let greeting = greeting.or(options
+        .again
+        .then_some("Видеокарта ненадолго пропала, поэтому игра открылась заново"));
+    let again = options.again;
     let parallel = settings.value.video.parallel;
 
     let mut app = App::new();
@@ -171,6 +178,7 @@ fn main() -> ExitCode {
         engine::plugin,
         layers::plugin,
         cards::plugin,
+        trouble::plugin,
     ));
     let left = ShadersLeft::default();
     app.sub_app_mut(RenderApp)
@@ -191,6 +199,8 @@ fn main() -> ExitCode {
         .insert_resource(Game::open(&content, profile.value))
         .insert_resource(Library(content))
         .insert_resource(Prefs(settings.value))
+        .insert_resource(sound::Records::read(&assets.join("sounds")))
+        .insert_resource(sound::Ear::open())
         .insert_resource(AssetFolder(assets))
         .insert_resource(store)
         .insert_resource(options)
@@ -213,14 +223,7 @@ fn main() -> ExitCode {
         .add_message::<tables::Thud>()
         .add_systems(
             Startup,
-            (
-                settings::wear_icon,
-                settings::few_lamps,
-                ui::prepare,
-                build,
-                sound::load,
-            )
-                .chain(),
+            (settings::wear_icon, settings::few_lamps, ui::prepare, build).chain(),
         )
         .add_systems(
             StateTransition,
@@ -304,7 +307,7 @@ fn main() -> ExitCode {
                 scene::breathe,
                 scene::show_landing,
                 hand::cursor,
-                (sound::play, sound::evening),
+                (sound::listen, sound::play, sound::evening).chain(),
                 (sky::switch, sky::pass_time, collection::paint).chain(),
                 ui::veil,
             )
@@ -318,11 +321,13 @@ fn main() -> ExitCode {
                 settings::save_light,
             ),
         );
-    let end = app.run();
-    cards::settle();
-    update::put_on();
-    match end {
-        AppExit::Success => ExitCode::SUCCESS,
+    match trouble::run(&mut app) {
+        AppExit::Success => {
+            cards::settle();
+            update::put_on(None);
+            ExitCode::SUCCESS
+        }
+        AppExit::Error(_) if trouble::come_back(again, born.elapsed()) => ExitCode::SUCCESS,
         AppExit::Error(code) => ExitCode::from(code.get()),
     }
 }
@@ -336,7 +341,7 @@ fn window(options: &Options) -> Window {
     let size = options.size.unwrap_or(UVec2::new(1600, 900));
     let mut resolution = WindowResolution::new(size.x, size.y);
     if options.size.is_some() {
-        resolution = resolution.with_scale_factor_override(1.0);
+        resolution = resolution.with_scale_factor_override(look::num("dpi", 1.));
     }
     Window {
         title: "NekoSlime".into(),

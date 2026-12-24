@@ -29,19 +29,23 @@ use bevy::{
         ValueChange,
     },
 };
-use neko_storage::{Api, Msaa, PaperTone, Quality, ScreenMode, Settings, Shadows, TimeOfDay};
+use neko_storage::{
+    Api, Measures, Msaa, PaperTone, Quality, ScreenMode, Settings, Shadows, TimeOfDay,
+};
 
 #[derive(Resource, Clone, Copy, PartialEq, Eq, Default)]
 pub enum Tab {
     #[default]
     Screen,
     Picture,
+    Computer,
     Sound,
 }
 
-const TABS: [(Tab, &str); 3] = [
+const TABS: [(Tab, &str); 4] = [
     (Tab::Screen, "Экран"),
     (Tab::Picture, "Картинка"),
+    (Tab::Computer, "Компьютер"),
     (Tab::Sound, "Звук"),
 ];
 
@@ -179,45 +183,6 @@ static SCREEN: &[Row] = &[
             set: |s, v| s.video.fps_limit = LIMITS[v.min(4)],
         },
     },
-    switch!(
-        "Отдых без игры",
-        "Меньше кадров, пока ты не играешь",
-        video.rest_when_idle
-    ),
-    Row {
-        label: "Видеокарта",
-        note: "", // tells which one draws now, see `tell`
-        kind: Kind::Card,
-    },
-    Row {
-        label: "Графика",
-        note: "Если кадров мало, попробуй DirectX: с ним игра открывается дольше. Сработает после перезапуска",
-        kind: Kind::Choice {
-            names: &["Vulkan", "DirectX 12"],
-            get: |s| s.video.api as usize,
-            set: |s, v| {
-                s.video.api = if v == 0 { Api::Vulkan } else { Api::DirectX };
-            },
-        },
-    },
-    switch!(
-        "Отдельный поток",
-        "Игра и рисование на разных ядрах. Сработает после перезапуска",
-        video.parallel
-    ),
-    Row {
-        label: "Обновления",
-        note: concat!(
-            "Версия ",
-            env!("CARGO_PKG_VERSION"),
-            ". Новая скачается сама и поставится, когда закроешь игру"
-        ),
-        kind: Kind::Choice {
-            names: NO_YES,
-            get: |s| usize::from(!s.stay_as_is),
-            set: |s, v| s.stay_as_is = v == 0,
-        },
-    },
 ];
 
 static PICTURE: &[Row] = &[
@@ -307,6 +272,68 @@ static PICTURE: &[Row] = &[
     switch!("Листья у края", "Ветки по краям стола", video.foliage),
 ];
 
+static COMPUTER: &[Row] = &[
+    Row {
+        label: "Видеокарта",
+        note: "", // tells which one draws now, see `tell`
+        kind: Kind::Card,
+    },
+    Row {
+        label: "Графика",
+        note: "Если кадров мало, попробуй DirectX: с ним игра открывается дольше. Сработает после перезапуска",
+        kind: Kind::Choice {
+            names: &["Vulkan", "DirectX 12"],
+            get: |s| s.video.api as usize,
+            set: |s, v| {
+                s.video.api = if v == 0 { Api::Vulkan } else { Api::DirectX };
+            },
+        },
+    },
+    switch!(
+        "Экономия видеопамяти",
+        "Игра занимает заметно меньше памяти видеокарты. Сработает после перезапуска",
+        video.save_memory
+    ),
+    Row {
+        label: "Замеры видеокарты",
+        note: "Время кадра видно внизу. «Всё» нужно для отладки и чуть медленнее. Сработает после перезапуска",
+        kind: Kind::Choice {
+            names: &["Нет", "Время", "Всё"],
+            get: |s| s.video.measures as usize,
+            set: |s, v| {
+                s.video.measures = match v {
+                    0 => Measures::Nothing,
+                    1 => Measures::Time,
+                    _ => Measures::Everything,
+                }
+            },
+        },
+    },
+    switch!(
+        "Отдельный поток",
+        "Игра и рисование на разных ядрах. Сработает после перезапуска",
+        video.parallel
+    ),
+    switch!(
+        "Отдых без игры",
+        "Меньше кадров, пока ты не играешь",
+        video.rest_when_idle
+    ),
+    Row {
+        label: "Обновления",
+        note: concat!(
+            "Версия ",
+            env!("CARGO_PKG_VERSION"),
+            ". Новая скачается сама и поставится, когда закроешь игру"
+        ),
+        kind: Kind::Choice {
+            names: NO_YES,
+            get: |s| usize::from(!s.stay_as_is),
+            set: |s, v| s.stay_as_is = v == 0,
+        },
+    },
+];
+
 static SOUND: &[Row] = &[
     volume!("Общая громкость", "Всё сразу", master),
     volume!("Котики и кнопки", "Желе, мурчание и наклейки", effects),
@@ -323,6 +350,7 @@ impl Tab {
         match self {
             Tab::Screen => SCREEN,
             Tab::Picture => PICTURE,
+            Tab::Computer => COMPUTER,
             Tab::Sound => SOUND,
         }
     }

@@ -4,9 +4,12 @@
 //! Only a game that was set up by the installer can do it: a folder out of the archive stays as it is.
 use crate::{Screen, settings::Prefs, start::Options, ui::toast::Toast};
 use bevy::prelude::*;
-use std::sync::{
-    OnceLock,
-    atomic::{AtomicBool, Ordering},
+use std::{
+    ffi::OsString,
+    sync::{
+        OnceLock,
+        atomic::{AtomicBool, Ordering},
+    },
 };
 use velopack::{UpdateCheck, UpdateManager, VelopackApp, VelopackAsset, sources::AutoSource};
 
@@ -109,11 +112,14 @@ pub fn look_around(
 }
 
 /// The game is over: the new version takes its place while nobody looks.
-pub fn put_on() {
-    if let Some((manager, asset)) = READY.get()
-        && WANTED.load(Ordering::Relaxed)
-        && let Err(e) = manager.wait_exit_then_apply_updates(asset, true, false, [""; 0])
-    {
-        eprintln!("the new version stays aside: {e}");
-    }
+/// With `again` it opens the game with these arguments after that. True if there is a new version.
+pub fn put_on(again: Option<&[OsString]>) -> bool {
+    let Some((manager, asset)) = READY.get().filter(|_| WANTED.load(Ordering::Relaxed)) else {
+        return false;
+    };
+    let args = again.unwrap_or_default();
+    manager
+        .wait_exit_then_apply_updates(asset, true, again.is_some(), args)
+        .inspect_err(|e| eprintln!("the new version stays aside: {e}"))
+        .is_ok()
 }

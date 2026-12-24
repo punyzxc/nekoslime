@@ -81,6 +81,18 @@ pub enum Api {
     DirectX,
 }
 
+/// What the game measures on the video card. All of it costs a little speed.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum Measures {
+    Nothing,
+    /// How long a frame takes.
+    #[default]
+    Time,
+    /// Also how many triangles and pixels there are.
+    Everything,
+}
+
 /// Every component of the picture on its own. The renderer reads this and nothing else.
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
 #[serde(default)]
@@ -89,6 +101,10 @@ pub struct Video {
     pub card: Option<String>,
     /// Needs a restart.
     pub api: Api,
+    /// Memory of the video card is taken in small pieces. Needs a restart.
+    pub save_memory: bool,
+    /// Needs a restart.
+    pub measures: Measures,
     pub mode: ScreenMode,
     /// Width and height in pixels; nothing = as big as the monitor, for a window as big as is comfortable.
     pub size: Option<[u32; 2]>,
@@ -162,6 +178,8 @@ impl Default for Video {
         Self {
             card: None,
             api: Api::default(),
+            save_memory: false,
+            measures: Measures::default(),
             mode: ScreenMode::default(),
             size: None,
             vsync: true,

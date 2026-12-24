@@ -39,6 +39,8 @@ pub struct Idle(pub f32);
 const REST_AFTER: f32 = 20.;
 const REST_FPS: u32 = 60;
 const BACKGROUND_FPS: u32 = 30;
+/// The window is rolled up: just enough to notice when it comes back.
+const HIDDEN_FPS: u32 = 5;
 
 /// The monitor that the game is on, or at least the main one.
 fn monitor<'a>(
@@ -346,11 +348,22 @@ pub fn fit_to_computer(
     }
     let frame = trial.0 * 1000. / trial.1 as f32;
     *trial = (0., 0);
-    let lighter = match prefs.video.quality() {
-        Some(Quality::High) => Some(Quality::Medium),
-        Some(Quality::Medium) => Some(Quality::Low),
+    let mut lighter = prefs.video.clone();
+    let lighter = match lighter.quality() {
+        Some(Quality::High) => {
+            lighter.set_quality(Quality::Medium);
+            Some(lighter)
+        }
+        Some(Quality::Medium) => {
+            lighter.set_quality(Quality::Low);
+            Some(lighter)
+        }
+        Some(Quality::Low) => {
+            lighter.render_scale = 50;
+            Some(lighter)
+        }
         // the player was here first, or there is nothing lighter
-        _ => None,
+        None => None,
     };
     let Some(lighter) = lighter.filter(|_| frame > look::num("long", TOO_LONG)) else {
         // written down, so nobody asks again
@@ -358,8 +371,8 @@ pub fn fit_to_computer(
         commands.remove_resource::<FirstTime>();
         return;
     };
-    info!("{frame:.1} ms for a frame, {lighter:?} is enough");
-    prefs.video.set_quality(lighter);
+    info!("{frame:.1} ms for a frame is too long, the picture becomes lighter");
+    prefs.video = lighter;
     toasts.write(Toast::new(
         "Картинка стала легче, чтобы всё двигалось плавно. Вернуть можно в настройках",
     ));
@@ -370,6 +383,7 @@ pub fn pace(
     time: Res<Time<Real>>,
     prefs: Res<Prefs>,
     (mouse, attention): (Res<Mouse>, Res<Attention>),
+    window: Single<&Window, With<PrimaryWindow>>,
     keys: Res<ButtonInput<KeyCode>>,
     buttons: Res<ButtonInput<MouseButton>>,
     mut last_cursor: Local<Option<Vec2>>,
@@ -395,6 +409,10 @@ pub fn pace(
     }
     if v.rest_when_idle && !attention.0 {
         at_most(BACKGROUND_FPS);
+    }
+    // Windows says nothing about it, but no other window is that small
+    if window.physical_width() < 200 {
+        at_most(HIDDEN_FPS);
     }
     if *now != Some(limit) {
         *now = Some(limit);

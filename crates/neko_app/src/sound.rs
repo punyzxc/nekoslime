@@ -1,7 +1,25 @@
 //! Soft sounds of jelly and the quiet evening behind them.
 use crate::{Screen, hand::Attention, settings::Prefs, sky::Sky, start::Options};
-use bevy::{audio::Volume, prelude::*};
+use bevy::prelude::*;
 use neko_slime::Dice;
+use rodio::{
+    Decoder, DeviceSinkBuilder, MixerDeviceSink, Player, Source,
+    cpal::{
+        self,
+        traits::{DeviceTrait, HostTrait},
+    },
+};
+use std::{
+    fs,
+    io::Cursor,
+    path::Path,
+    sync::{
+        Arc, Mutex,
+        atomic::{AtomicBool, Ordering},
+        mpsc::{Receiver, Sender, channel},
+    },
+    time::Duration,
+};
 
 #[derive(Message, Clone, Copy, Debug)]
 pub enum Sound {
@@ -39,29 +57,141 @@ pub enum Little {
     Mew,
 }
 
-#[derive(Resource)]
-pub struct Records {
-    press: Vec<Handle<AudioSource>>,
-    land: Vec<Handle<AudioSource>>,
-    lift: Handle<AudioSource>,
-    turn: Handle<AudioSource>,
-    refuse: Handle<AudioSource>,
-    hint: Handle<AudioSource>,
-    purr: Handle<AudioSource>,
-    win: Handle<AudioSource>,
-    click: Handle<AudioSource>,
-    back: Handle<AudioSource>,
-    hop: Handle<AudioSource>,
-    splat: Handle<AudioSource>,
-    mew: Vec<Handle<AudioSource>>,
+/// A record as it lies in its file; it is unpacked while it plays.
+#[derive(Clone)]
+struct Record(Arc<[u8]>);
+
+impl Record {
+    fn source(&self) -> Option<Decoder<Cursor<Arc<[u8]>>>> {
+        Decoder::new(Cursor::new(self.0.clone())).ok()
+    }
 }
 
-/// What a night sounds like: behind a window it rains, in the forest crickets sing.
-#[derive(Component, Clone, Copy, PartialEq, Eq)]
-pub enum Evening {
-    Rain,
-    Crickets,
+#[derive(Resource)]
+pub struct Records {
+    press: Vec<Record>,
+    land: Vec<Record>,
+    lift: Record,
+    turn: Record,
+    refuse: Record,
+    hint: Record,
+    purr: Record,
+    win: Record,
+    click: Record,
+    back: Record,
+    hop: Record,
+    splat: Record,
+    mew: Vec<Record>,
+    /// The rain and the crickets.
+    evenings: [Record; 2],
 }
+
+impl Records {
+    /// A record that is not there stays silent.
+    pub fn read(folder: &Path) -> Self {
+        let one = |name: &str| {
+            let file = folder.join(format!("{name}.ogg"));
+            let bytes = fs::read(&file)
+                .inspect_err(|e| error!("{}: {e}", file.display()))
+                .unwrap_or_default();
+            Record(bytes.into())
+        };
+        let several = |name: &str, n: usize| (1..=n).map(|i| one(&format!("{name}-{i}"))).collect();
+        Self {
+            press: several("press", 3),
+            land: several("land", 3),
+            lift: one("lift"),
+            turn: one("turn"),
+            refuse: one("refuse"),
+            hint: one("hint"),
+            purr: one("purr"),
+            win: one("win"),
+            click: one("click"),
+            back: one("back"),
+            hop: one("hop"),
+            splat: one("splat"),
+            mew: several("mew", 2),
+            evenings: [one("evening"), one("crickets")],
+        }
+    }
+}
+
+/// Where the sounds go. That changes when headphones come and go, so a helper keeps asking Windows about it.
+#[derive(Resource)]
+pub struct Ear {
+    out: Option<MixerDeviceSink>,
+    evenings: Vec<Player>,
+    news: Mutex<Receiver<Option<MixerDeviceSink>>>,
+}
+
+/// So often the helper asks.
+const ASK: Duration = Duration::from_millis(1500);
+
+impl Ear {
+    pub fn open() -> Self {
+        let (tell, news) = channel();
+        std::thread::spawn(move || follow(&tell));
+        Self {
+            out: None,
+            evenings: vec![],
+            news: Mutex::new(news),
+        }
+    }
+}
+
+/// Opens every new place for sounds and hands it over, until the game is over.
+fn follow(tell: &Sender<Option<MixerDeviceSink>>) {
+    let broken = Arc::new(AtomicBool::new(false));
+    let mut now = None;
+    loop {
+        let device = cpal::default_host().default_output_device();
+        let id = device.as_ref().and_then(|d| d.id().ok());
+        if id != now || broken.swap(false, Ordering::Relaxed) {
+            let out = device.and_then(|device| {
+                let name = device.description().map(|d| d.name().to_owned());
+                let broken = broken.clone();
+                let mut out = DeviceSinkBuilder::from_device(device)
+                    .map(|b| b.with_error_callback(move |_| broken.store(true, Ordering::Relaxed)))
+                    .and_then(DeviceSinkBuilder::open_stream)
+                    .inspect_err(|e| warn!("no sound: {e}"))
+                    .ok()?;
+                out.log_on_drop(false);
+                info!("the sound goes to {}", name.unwrap_or_default());
+                Some(out)
+            });
+            // what did not open is tried again
+            now = id.filter(|_| out.is_some());
+            if tell.send(out).is_err() {
+                return;
+            }
+        }
+        std::thread::sleep(ASK);
+    }
+}
+
+/// Takes the new place for sounds. The rain goes on there.
+pub fn listen(mut ear: ResMut<Ear>, records: Res<Records>) {
+    let news = ear.news.get_mut().ok().and_then(|n| n.try_iter().last());
+    let Some(out) = news else {
+        return;
+    };
+    let evenings = out.iter().flat_map(|out| {
+        records.evenings.iter().map(|record| {
+            let player = Player::connect_new(out.mixer());
+            player.pause();
+            player.set_volume(0.);
+            if let Some(source) = record.source() {
+                player.append(source.repeat_infinite());
+            }
+            player
+        })
+    });
+    ear.evenings = evenings.collect();
+    ear.out = out;
+}
+
+/// What a night sounds like: behind a window it rains, in the forest crickets sing. This is the place of the crickets.
+const CRICKETS: usize = 1;
 
 /// How loud the rain and the crickets are now.
 #[derive(Resource, Default)]
@@ -87,35 +217,8 @@ fn loudness(percent: u32) -> f32 {
     (percent as f32 / 100.).powi(2)
 }
 
-pub fn load(mut commands: Commands, assets: Res<AssetServer>) {
-    let one = |name: &str| assets.load(format!("sounds/{name}.ogg"));
-    let several = |name: &str| (1..=3).map(|i| one(&format!("{name}-{i}"))).collect();
-    commands.insert_resource(Records {
-        press: several("press"),
-        land: several("land"),
-        lift: one("lift"),
-        turn: one("turn"),
-        refuse: one("refuse"),
-        hint: one("hint"),
-        purr: one("purr"),
-        win: one("win"),
-        click: one("click"),
-        back: one("back"),
-        hop: one("hop"),
-        splat: one("splat"),
-        mew: (1..=2).map(|i| one(&format!("mew-{i}"))).collect(),
-    });
-    for (evening, name) in [(Evening::Rain, "evening"), (Evening::Crickets, "crickets")] {
-        commands.spawn((
-            evening,
-            AudioPlayer::<AudioSource>(one(name)),
-            PlaybackSettings::LOOP.with_volume(Volume::Linear(0.)),
-        ));
-    }
-}
-
 pub fn play(
-    mut commands: Commands,
+    ear: Res<Ear>,
     records: Res<Records>,
     prefs: Res<Prefs>,
     (attention, options): (Res<Attention>, Res<Options>),
@@ -133,8 +236,7 @@ pub fn play(
         if quiet || volume == 0. {
             continue;
         }
-        let several =
-            |list: &[Handle<AudioSource>], dice: &mut Dice| list[dice.below(list.len())].clone();
+        let several = |list: &[Record], dice: &mut Dice| list[dice.below(list.len())].clone();
         let (record, level, pitch) = match *sound {
             Sound::Press => (several(&records.press, dice), 0.75, 1.),
             Sound::Land { cells, speed } => (
@@ -168,12 +270,10 @@ pub fn play(
         } else {
             0.07
         };
-        commands.spawn((
-            AudioPlayer::<AudioSource>(record),
-            PlaybackSettings::DESPAWN
-                .with_volume(Volume::Linear(level * volume))
-                .with_speed(pitch * (1. + vary * (dice.roll() * 2. - 1.))),
-        ));
+        let pitch = pitch * (1. + vary * (dice.roll() * 2. - 1.));
+        if let (Some(out), Some(source)) = (&ear.out, record.source()) {
+            out.mixer().add(source.speed(pitch).amplify(level * volume));
+        }
     }
 }
 
@@ -182,7 +282,7 @@ pub fn evening(
     prefs: Res<Prefs>,
     (sky, screen): (Res<Sky>, Res<State<Screen>>),
     (attention, options): (Res<Attention>, Res<Options>),
-    mut sinks: Query<(&Evening, &mut AudioSink)>,
+    ear: Res<Ear>,
     mut night: ResMut<Night>,
 ) {
     let quiet = prefs.audio.quiet_in_background && !attention.0;
@@ -193,25 +293,23 @@ pub fn evening(
     };
     let forest = sky.leaves && *screen.get() == Screen::Play;
     for (i, now) in night.0.iter_mut().enumerate() {
-        let here = (i == Evening::Crickets as usize) == forest;
+        let here = (i == CRICKETS) == forest;
         let goal = if here { loud } else { 0. };
         *now += (goal - *now) * (time.delta_secs() * 2.5).min(1.);
         if (*now - goal).abs() < 0.001 {
             *now = goal;
         }
     }
-    for (evening, mut sink) in &mut sinks {
-        let now = if options.quiet {
-            0.
-        } else {
-            night.0[*evening as usize]
-        };
-        if sink.volume() != Volume::Linear(now) {
-            sink.set_volume(Volume::Linear(now));
+    for (player, now) in ear.evenings.iter().zip(night.0) {
+        let now = if options.quiet { 0. } else { now };
+        if player.volume() != now {
+            player.set_volume(now);
         }
         // what nobody hears takes no work either
-        if (now == 0.) != sink.is_paused() {
-            sink.toggle_playback();
+        match (now == 0., player.is_paused()) {
+            (true, false) => player.pause(),
+            (false, true) => player.play(),
+            _ => {}
         }
     }
 }

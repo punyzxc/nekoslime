@@ -27,6 +27,8 @@ pub struct Options {
     pub quiet: bool,
     /// Size of the window in pixels.
     pub size: Option<UVec2>,
+    /// The game has opened itself after the video card was gone for a moment.
+    pub again: bool,
     /// Skip the menu.
     pub straight: bool,
     /// New versions come from this folder or address and not from the usual place.
@@ -47,6 +49,7 @@ impl Options {
                 "--play" => o.play = Some(value()?),
                 "--updates" => o.updates = Some(value()?),
                 "--straight" => o.straight = true,
+                "--again" => o.again = true,
                 "--benchmark" => {
                     o.benchmark = true;
                     o.play = Some(crate::probe::BENCHMARK.into());
@@ -157,6 +160,9 @@ pub fn open_log(folder: Option<&Folder>) {
     std::panic::set_hook(Box::new(|info| {
         let text = info.to_string();
         error!("{text}");
+        if crate::trouble::is_it_the_card(info) {
+            return;
+        }
         let log = LOG.get().map_or(String::new(), |p| {
             format!("\n\nПодробности записаны в файл:\n{}", p.display())
         });

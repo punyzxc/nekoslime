@@ -6,11 +6,11 @@ use bevy::{
     render::{
         RenderApp, RenderPlugin, RenderStartup,
         renderer::{RenderAdapterInfo, RenderInstance},
-        settings::{Backends, Dx12Compiler, WgpuSettings},
+        settings::{Backends, Dx12Compiler, MemoryHints, WgpuFeatures, WgpuSettings},
     },
     tasks::block_on,
 };
-use neko_storage::{Api, Settings, Video};
+use neko_storage::{Api, Measures, Settings, Video};
 use std::{
     fs,
     path::PathBuf,
@@ -77,8 +77,22 @@ pub fn on_trial() -> bool {
 
 /// The engine looks for the card by its name. If it is gone, the strongest one draws again.
 pub fn renderer(video: &Video) -> RenderPlugin {
+    const COUNTS: WgpuFeatures = WgpuFeatures::PIPELINE_STATISTICS_QUERY;
+    const TIME: WgpuFeatures = WgpuFeatures::TIMESTAMP_QUERY
+        .union(WgpuFeatures::TIMESTAMP_QUERY_INSIDE_ENCODERS)
+        .union(WgpuFeatures::TIMESTAMP_QUERY_INSIDE_PASSES);
     let mut how = WgpuSettings {
         adapter_name: video.card.clone(),
+        disabled_features: Some(match video.measures {
+            Measures::Nothing => TIME | COUNTS,
+            Measures::Time => COUNTS,
+            Measures::Everything => WgpuFeatures::empty(),
+        }),
+        memory_hints: if video.save_memory {
+            MemoryHints::MemoryUsage
+        } else {
+            MemoryHints::Performance
+        },
         ..default()
     };
     if video.api == Api::DirectX {

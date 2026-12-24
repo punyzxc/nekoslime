@@ -10,6 +10,6 @@ pub use profile::{
     CatProfile, LevelProgress, NAME_LENGTH, Profile, SavedCat, SavedGame, fits_a_name,
 };
 pub use settings::{
-    Api, Audio, Msaa, PaperTone, Quality, ScreenMode, Settings, Shadows, TimeOfDay, Video,
+    Api, Audio, Measures, Msaa, PaperTone, Quality, ScreenMode, Settings, Shadows, TimeOfDay, Video,
 };
 pub use writer::Writer;
