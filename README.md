@@ -1,5 +1,11 @@
 # NekoSlime
 
+<p>
+  <a href="LICENSE"><img src=".github/badges/license.svg" height="32" alt="license: MIT"></a>
+  <a href="Cargo.toml"><img src=".github/badges/rust.svg" height="32" alt="Rust: 1.100+"></a>
+  <a href="#nekoslime"><img src=".github/badges/windows.svg" height="32" alt="Windows: game"></a>
+</p>
+
 Уютная 3D-головоломка для Windows: укладывайте желейных котиков в деревянную коробку так, чтобы всем хватило места. За окном дождь, на столе какао, спешить некуда.
 
 ![Главный экран ночью](docs/pictures/home-night.jpg)
@@ -101,3 +107,7 @@ cargo run --release -p neko_app
 Модели и текстуры сделаны скриптами из `art_source`. Звуки смонтированы из живых записей с лицензией CC0, [авторы названы рядом](art_source/sounds/recordings/README.md). Подробнее: [архитектура](docs/ARCHITECTURE.md), [стиль](docs/STYLE.md) и [что происходит сейчас](docs/STATUS.md).
 
 Шрифт Neko Maru сделан из [Onest](https://github.com/googlefonts/onest) и распространяется по лицензии [SIL OFL](assets/fonts/neko-maru/OFL.txt).
+
+## Лицензия
+
+Проект распространяется по лицензии [MIT](LICENSE). Шрифт и исходные записи звуков сохраняют свои лицензии, они названы выше.
