@@ -69,17 +69,20 @@ Windows может предупредить, что не знает издате
 Нужны Windows, [Rust](https://rustup.rs) (версию подскажет `rust-toolchain.toml`) и инструменты сборки C++ из Visual Studio.
 
 ```powershell
+$env:NEKO_ASSETS = "$PWD\assets"   # готовая сборка ищет assets рядом с программой или здесь
 cargo run --release -p neko_app
 ```
 
 Первая сборка долгая и просит много памяти. Если её не хватает, добавьте `-j 3`.
+
+Скриптам из `scripts/` нужен PowerShell 7 (`pwsh`).
 
 | Команда | Что делает |
 |---|---|
 | `scripts/check.ps1` | формат, проверка кода и тесты |
 | `scripts/package.ps1` | папка и архив с `NekoSlime.exe` |
 | `scripts/release.ps1` | установщик и файлы обновления, с `-Publish` ещё и новая версия на GitHub |
-| `scripts/smoke.ps1` | дважды запускает собранную игру, проходит меню, котиков, острова и стол, проверяет сохранение |
+| `scripts/smoke.ps1` | запускает собранную игру несколько раз: проходит меню, котиков, острова и стол, проверяет сохранение и DirectX 12 |
 | `NekoSlime.exe --benchmark` | замер скорости на этом компьютере, [последние числа](docs/PERFORMANCE.md) |
 
 ## Устройство
